@@ -121,17 +121,18 @@
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
   .expiry-notice:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border-inline-start: 3px solid #BA7517; border-radius: var(--radius); background: var(--bg); font-size: 13px; }
 
-  /* 카메라 2단계 */
-  .cam-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-  .cam-step { border: 1.5px dashed var(--border2); border-radius: var(--radius-lg); padding: 1.2rem 0.5rem; text-align: center; cursor: pointer; background: var(--bg); transition: background 0.15s; position: relative; }
-  .cam-step:hover { background: var(--bg3); }
-  .cam-step.done { border-style: solid; border-color: #3B6D11; }
-  .cam-step i.main { font-size: 28px; color: var(--text3); display: block; margin-bottom: 6px; }
-  .cam-step.done i.main { color: #3B6D11; }
-  .cam-step-label { font-size: 12px; color: var(--text2); font-weight: 500; }
-  .cam-step-sub { font-size: 11px; color: var(--text3); margin-top: 3px; }
-  .cam-done-mark { position: absolute; top: 6px; right: 8px; font-size: 14px; color: #3B6D11; display: none; }
-  .cam-step.done .cam-done-mark { display: block; }
+  /* 연속 촬영 */
+  .capture-start { margin-bottom: 12px; padding: 14px; }
+  .capture-start .ti, #capture-shutter .ti { font-size: 20px; }
+  .capture-dialog { position: fixed; inset: auto 0 0; margin: 0 auto; border: 0; color: var(--text); }
+  .capture-dialog::backdrop { background: rgba(0,0,0,0.55); }
+  .capture-dialog .modal-header { margin-bottom: 8px; }
+  .capture-dialog .icon-btn { padding: 8px; }
+  .capture-hint, .capture-status { font-size: 13px; color: var(--text2); }
+  .capture-status:not(:empty) { margin-top: 10px; }
+  .capture-video:not([hidden]) { display: block; width: 100%; max-height: 52dvh; margin-top: 12px; border-radius: var(--radius); object-fit: contain; background: #000; }
+  #capture-shutter { margin-top: 12px; min-height: 48px; }
+  #capture-shutter:disabled { opacity: 0.55; cursor: default; }
   .previews { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
   .preview-box { display: none; }
   .preview-box img { width: 100%; border-radius: var(--radius); max-height: 120px; object-fit: cover; }
@@ -174,7 +175,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .spin { display: inline-block; animation: spin 1s linear infinite; }
 
-  #cameraNameInput, #cameraExpInput, #importFile { display: none; }
+  #importFile { display: none; }
 </style>
 </head>
 <body>
@@ -274,22 +275,7 @@
 
     <!-- 추가 탭 -->
     <div id="tab-add" class="section">
-      <div class="cam-steps">
-        <div class="cam-step" id="cam-name-btn" onclick="document.getElementById('cameraNameInput').click()">
-          <i class="ti ti-camera main"></i>
-          <div class="cam-step-label">① 약품명 촬영</div>
-          <div class="cam-step-sub">제품명과 함량이 선명하게</div>
-          <i class="ti ti-circle-check cam-done-mark"></i>
-        </div>
-        <div class="cam-step" id="cam-exp-btn" onclick="document.getElementById('cameraExpInput').click()">
-          <i class="ti ti-camera main"></i>
-          <div class="cam-step-label">② 유효기간 촬영</div>
-          <div class="cam-step-sub">유효기간 표시와 날짜를 가까이</div>
-          <i class="ti ti-circle-check cam-done-mark"></i>
-        </div>
-      </div>
-      <input type="file" id="cameraNameInput" accept="image/*" capture="environment">
-      <input type="file" id="cameraExpInput" accept="image/*" capture="environment">
+      <button type="button" class="btn capture-start" id="capture-start"><i class="ti ti-camera" aria-hidden="true"></i> 연속 촬영</button>
       <div class="previews">
         <div class="preview-box" id="preview-name-box">
           <img id="preview-name" alt="약품명 사진">
@@ -376,6 +362,20 @@
     </div>
   </div>
 </div>
+
+<dialog class="modal capture-dialog" id="capture-dialog" aria-labelledby="capture-title" aria-describedby="capture-hint">
+  <div class="modal-header">
+    <h2 class="modal-title" id="capture-title">1/2 약품명 촬영</h2>
+    <button type="button" class="icon-btn" id="capture-close" aria-label="촬영 닫기"><i class="ti ti-x" aria-hidden="true"></i></button>
+  </div>
+  <p class="capture-hint" id="capture-hint"></p>
+  <video class="capture-video" id="capture-video" autoplay muted playsinline hidden></video>
+  <p class="capture-status" id="capture-status" role="status"></p>
+  <input type="file" id="capture-file" accept="image/*" capture="environment" hidden>
+  <button type="button" class="btn btn-primary" id="capture-shutter" disabled>
+    <i class="ti ti-camera" aria-hidden="true"></i><span id="capture-shutter-label">약품명 찍기</span>
+  </button>
+</dialog>
 
 <!-- 수정 모달 -->
 <div class="modal-overlay" id="edit-modal" onclick="closeModal(event)">
@@ -747,6 +747,7 @@ window.togglePin = togglePin;
 
 // ─── 탭 전환 ───
 function switchTab(tab) {
+  closeCapture();
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
@@ -764,6 +765,7 @@ function setFilter(f, el) {
 window.setFilter = setFilter;
 
 function resetAddForm() {
+  closeCapture();
   for (const request of ocrRequests.values()) request.abort();
   ocrRequests.clear();
   autoFilledValues.clear();
@@ -773,8 +775,6 @@ function resetAddForm() {
   setOcrResult('name', '');
   setOcrResult('exp', '');
   updateOcrProgress();
-  document.getElementById('cam-name-btn').classList.remove('done');
-  document.getElementById('cam-exp-btn').classList.remove('done');
 }
 
 // ─── CRUD ───
@@ -971,7 +971,6 @@ async function recognizePhoto(file, mode) {
   const request = new AbortController();
   ocrRequests.set(mode, request);
   const timeout = setTimeout(() => request.abort(new DOMException('인식 시간이 초과됐습니다. 다시 촬영해주세요.', 'TimeoutError')), 25000);
-  const button = document.getElementById('cam-' + mode + '-btn');
   const preview = document.getElementById('preview-' + mode);
   const box = document.getElementById('preview-' + mode + '-box');
   const input = document.getElementById('inp-' + mode);
@@ -983,7 +982,6 @@ async function recognizePhoto(file, mode) {
   }
   const initialValue = input.value;
   const initialQty = qty.value;
-  button.classList.remove('done');
   box.style.display = 'none';
   setOcrResult(mode, '');
   updateOcrProgress();
@@ -1009,7 +1007,6 @@ async function recognizePhoto(file, mode) {
     if (input.value === initialValue) {
       input.value = value;
       autoFilledValues.set(input.id, value);
-      button.classList.add('done');
     }
     if (mode === 'name' && qty.value === initialQty && typeof result.qty === 'string' && result.qty.trim()) {
       qty.value = result.qty.trim();
@@ -1031,14 +1028,137 @@ async function recognizePhoto(file, mode) {
   }
 }
 
-for (const mode of ['name', 'exp']) {
-  const input = document.getElementById(mode === 'name' ? 'cameraNameInput' : 'cameraExpInput');
-  input.addEventListener('change', () => {
-    const file = input.files[0];
-    input.value = '';
-    if (file) recognizePhoto(file, mode);
-  });
+// ─── 연속 촬영 ───
+const captureDialog = document.getElementById('capture-dialog');
+const captureVideo = document.getElementById('capture-video');
+const captureShutter = document.getElementById('capture-shutter');
+const captureFile = document.getElementById('capture-file');
+const captureStatus = document.getElementById('capture-status');
+let captureRun = null;
+let pickerRun = null;
+
+function stopCaptureStream() {
+  for (const track of captureVideo.srcObject?.getTracks() || []) track.stop();
+  captureVideo.srcObject = null;
+  captureVideo.hidden = true;
 }
+
+function closeCapture() {
+  if (!captureRun) return;
+  captureRun = null;
+  pickerRun = null;
+  captureFile.value = '';
+  stopCaptureStream();
+  if (captureDialog.open) captureDialog.close();
+}
+
+function updateCaptureStep(run) {
+  const hasName = Boolean(run.namePhoto);
+  document.getElementById('capture-title').textContent = hasName ? '2/2 유효기간 촬영' : '1/2 약품명 촬영';
+  document.getElementById('capture-hint').textContent = hasName
+    ? '유효기간 표시와 날짜가 선명하게 보이도록 가까이에서 찍어주세요.'
+    : '제품명과 함량이 선명하게 보이도록 화면 가운데에 맞춰주세요.';
+  document.getElementById('capture-shutter-label').textContent = hasName ? '유효기간 찍기' : '약품명 찍기';
+}
+
+function useFileCapture(run) {
+  if (captureRun !== run) return;
+  stopCaptureStream();
+  run.usePicker = true;
+  captureStatus.textContent = '카메라 미리보기를 열 수 없어 기기의 촬영·사진 선택 화면을 사용합니다.';
+  captureShutter.disabled = false;
+}
+
+async function openCapture() {
+  if (captureRun) return;
+  const run = { namePhoto: null, usePicker: false };
+  captureRun = run;
+  updateCaptureStep(run);
+  captureStatus.textContent = '카메라 여는 중…';
+  captureShutter.disabled = true;
+  captureDialog.showModal();
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    if (captureRun !== run) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    captureVideo.srcObject = stream;
+    captureVideo.hidden = false;
+    await captureVideo.play();
+    if (captureRun !== run) return;
+    captureStatus.textContent = '';
+    captureShutter.disabled = false;
+  } catch {
+    useFileCapture(run);
+  }
+}
+
+function acceptCapture(run, file) {
+  if (captureRun !== run) return;
+  if (!run.namePhoto) {
+    run.namePhoto = file;
+    updateCaptureStep(run);
+    captureShutter.disabled = false;
+    captureShutter.focus();
+    return;
+  }
+
+  const namePhoto = run.namePhoto;
+  closeCapture();
+  recognizePhoto(namePhoto, 'name');
+  recognizePhoto(file, 'exp');
+}
+
+document.getElementById('capture-start').addEventListener('click', openCapture);
+document.getElementById('capture-close').addEventListener('click', closeCapture);
+captureDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeCapture();
+});
+window.addEventListener('pagehide', closeCapture);
+
+captureShutter.addEventListener('click', () => {
+  const run = captureRun;
+  if (!run) return;
+  if (run.usePicker) {
+    pickerRun = run;
+    captureFile.click();
+    return;
+  }
+
+  if (captureVideo.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !captureVideo.srcObject?.active) {
+    useFileCapture(run);
+    return;
+  }
+
+  captureShutter.disabled = true;
+  const frame = document.createElement('canvas');
+  frame.width = captureVideo.videoWidth;
+  frame.height = captureVideo.videoHeight;
+  try {
+    frame.getContext('2d').drawImage(captureVideo, 0, 0);
+    frame.toBlob(blob => {
+      if (captureRun !== run) return;
+      if (blob) acceptCapture(run, new File([blob], 'capture.jpg', { type: 'image/jpeg' }));
+      else useFileCapture(run);
+    }, 'image/jpeg', 0.95);
+  } catch {
+    useFileCapture(run);
+  }
+});
+
+captureFile.addEventListener('change', () => {
+  const run = pickerRun;
+  const file = captureFile.files[0];
+  pickerRun = null;
+  captureFile.value = '';
+  if (run && file) acceptCapture(run, file);
+});
 
 // ─── 날짜 표시 ───
 document.getElementById('today-date') && (document.getElementById('today-date').textContent = new Date().toLocaleDateString('ko-KR', { year:'numeric', month:'long', day:'numeric' }));
