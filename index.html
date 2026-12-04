@@ -33,6 +33,7 @@
   .login-row { margin-bottom: 10px; }
   .login-row label { display: block; font-size: 12px; color: var(--text3); margin-bottom: 5px; }
   .login-row input, .login-row select { width: 100%; padding: 9px 11px; border: 0.5px solid var(--border); border-radius: var(--radius); font-size: 14px; background: var(--bg); color: var(--text); font-family: inherit; }
+  .login-row select { -webkit-appearance: auto; appearance: auto; }
   .login-row input:focus, .login-row select:focus { outline: none; border-color: var(--border2); }
   .login-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
   .login-divider hr { flex: 1; border: none; border-top: 0.5px solid var(--border); }
@@ -98,6 +99,7 @@
   .badge-warn { background: #FAEEDA; color: #854F0B; }
   .badge-ok { background: #EAF3DE; color: #3B6D11; }
   .badge-expired { background: #f0f0f0; color: #888; }
+  .badge-later, .badge-unknown { background: var(--bg3); color: var(--text2); }
   @media (prefers-color-scheme: dark) {
     .badge-danger { background: #3d1a1a; color: #f09595; }
     .badge-warn { background: #3a2800; color: #FAC775; }
@@ -117,6 +119,7 @@
   .sync-dot.online { background: #3B6D11; }
   .sync-dot.syncing { background: #BA7517; animation: pulse 1s infinite; }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  .expiry-notice:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border-inline-start: 3px solid #BA7517; border-radius: var(--radius); background: var(--bg); font-size: 13px; }
 
   /* 카메라 2단계 */
   .cam-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
@@ -150,51 +153,13 @@
   }
   input:focus, select:focus { outline: none; border-color: var(--border2); }
 
-  /* 설정 및 알림 기준 입력창 스타일 적용 (image_890441.png 스타일 참고) */
+  /* 설정 */
   .settings-card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; margin-bottom: 12px; }
   .settings-title { font-size: 14px; font-weight: 500; margin-bottom: 12px; }
   .settings-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 0.5px solid var(--border); }
   .settings-row:last-child { border-bottom: none; padding-bottom: 0; }
   .settings-label { font-size: 14px; }
   .settings-sub { font-size: 12px; color: var(--text3); margin-top: 2px; }
-  
-  /* 직접 입력을 위한 전용 컨테이너 스타일 */
-  .settings-input-container {
-    display: flex;
-    align-items: center;
-    border: 0.5px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg);
-    padding: 8px 12px;
-    width: 100px;
-    justify-content: space-between;
-  }
-  .settings-input-container input {
-    border: none;
-    background: transparent;
-    text-align: right;
-    width: 55px;
-    font-size: 14px;
-    color: var(--text);
-    font-family: inherit;
-    padding: 0;
-    margin-right: 4px;
-    outline: none;
-  }
-  /* 스핀 버튼 제거 */
-  .settings-input-container input::-webkit-outer-spin-button,
-  .settings-input-container input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-  .settings-input-container input[type=number] {
-    -moz-appearance: textfield;
-  }
-  .settings-input-container span {
-    font-size: 14px;
-    color: var(--text);
-    user-select: none;
-  }
 
   .footer-note { text-align: center; font-size: 11px; color: var(--text3); padding: 8px; }
 
@@ -282,6 +247,10 @@
         <div class="sync-dot" id="sync-dot"></div>
         <span id="sync-text">연결 중...</span>
       </div>
+      <div class="expiry-notice" id="expiry-notice" hidden>
+        <strong id="expiry-notice-text" role="status"></strong>
+        <button type="button" class="icon-btn" id="expiry-notice-close" aria-label="유효기간 알림 닫기"><i class="ti ti-x" aria-hidden="true"></i></button>
+      </div>
       <div class="stats">
         <div class="stat">
           <div class="stat-label"><i class="ti ti-alert-triangle" style="font-size:14px;color:#E24B4A;"></i> 긴급</div>
@@ -308,13 +277,13 @@
         <div class="cam-step" id="cam-name-btn" onclick="document.getElementById('cameraNameInput').click()">
           <i class="ti ti-camera main"></i>
           <div class="cam-step-label">① 약품명 촬영</div>
-          <div class="cam-step-sub">약품명이 보이게</div>
+          <div class="cam-step-sub">제품명과 함량이 선명하게</div>
           <i class="ti ti-circle-check cam-done-mark"></i>
         </div>
         <div class="cam-step" id="cam-exp-btn" onclick="document.getElementById('cameraExpInput').click()">
           <i class="ti ti-camera main"></i>
           <div class="cam-step-label">② 유효기간 촬영</div>
-          <div class="cam-step-sub">날짜가 보이게</div>
+          <div class="cam-step-sub">유효기간 표시와 날짜를 가까이</div>
           <i class="ti ti-circle-check cam-done-mark"></i>
         </div>
       </div>
@@ -333,7 +302,10 @@
       <div class="analyzing" id="analyzing">
         <i class="ti ti-loader spin" style="font-size:18px;margin-right:6px;vertical-align:-3px;"></i><span id="analyzing-msg">인식 중...</span>
       </div>
-      <div class="ocr-log" id="ocr-log"></div>
+      <div class="ocr-log" id="ocr-log" role="status">
+        <div class="ocr-log-item" id="ocr-result-name" hidden></div>
+        <div class="ocr-log-item" id="ocr-result-exp" hidden></div>
+      </div>
       <div class="form-card">
         <div class="form-title">
           <span>입력 정보</span>
@@ -344,8 +316,8 @@
           <input type="text" id="inp-name" placeholder="예) 아모산정 500mg">
         </div>
         <div class="form-row">
-          <label>유효기간 *</label>
-          <input type="date" id="inp-exp">
+          <label for="inp-exp">유효기간 *</label>
+          <input type="text" id="inp-exp" inputmode="numeric" placeholder="예) 20271231">
         </div>
         <div class="form-row">
           <label>보관 위치</label>
@@ -378,7 +350,7 @@
         <div class="settings-row" style="flex-direction: column; align-items: stretch; gap: 8px; border-bottom: none; padding-bottom: 0;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div class="settings-label" style="font-size: 13px; font-weight: 500;">Gemini API Key</div>
-            <span style="font-size: 11px; color: var(--text3);">AQ로 시작하는 키 (팀 전체 자동 공유)</span>
+            <span style="font-size: 11px; color: var(--text3);">팀 전체 자동 공유</span>
           </div>
           <input type="password" id="inp-gemini-key" placeholder="API 키를 입력하면 팀 전체에 저장됩니다" oninput="saveGeminiKey()" style="text-align: left; width: 100%;">
           <div id="settings-sync-msg" style="font-size: 11px; color: #3B6D11; min-height: 14px;"></div>
@@ -388,20 +360,14 @@
       <div class="settings-card">
         <div class="settings-title">알림 기준</div>
         <div class="settings-row">
-          <div><div class="settings-label">긴급 기준일</div><div class="settings-sub">빨간색 표시</div></div>
-          <div class="settings-input-container">
-            <input type="number" id="set-danger" min="1" value="30" oninput="saveSettings()">
-            <span>일</span>
-          </div>
+          <div><div class="settings-label">긴급</div><div class="settings-sub">유효기간이 7일 이내인 약품</div></div>
         </div>
         <div class="settings-row">
-          <div><div class="settings-label">주의 기준일</div><div class="settings-sub">노란색 표시</div></div>
-          <div class="settings-input-container">
-            <input type="number" id="set-warn" min="1" value="60" oninput="saveSettings()">
-            <span>일</span>
-          </div>
+          <div><div class="settings-label">주의</div><div class="settings-sub">유효기간이 8일 이상 한 달 이내인 약품</div></div>
         </div>
-        <div style="font-size: 11px; color: var(--text3); padding-top: 6px;">팀 전체에 즉시 공유됩니다</div>
+        <div class="settings-row">
+          <div><div class="settings-label">양호</div><div class="settings-sub">유효기간이 한 달 초과 6개월 이내인 약품</div></div>
+        </div>
       </div>
       <div class="settings-card">
         <div class="settings-title">데이터 관리</div>
@@ -456,25 +422,8 @@ const firebaseConfig = {
   appId: "1:582095937004:web:d1547c1e4d022e654074c9"
 };
 
-// 기본 내장 대체 API 키
-const DEFAULT_GEMINI_KEY = 'AQ.Ab8RN6Itqgl-iEWQeITHfQM6L1L5GcxMJ7lq1f1vjwhe5ewKxA';
-let geminiKey = DEFAULT_GEMINI_KEY;
-
-// 한도 초과 방지용 모델 리스트 & 순환 변수
-const GEMINI_MODELS = [
-  'gemini-3.1-flash-lite',
-  'gemini-2.5-flash-lite',
-  'gemini-3-flash-preview',
-  'gemini-2.5-flash',
-  'gemini-3.5-flash'
-];
-let geminiModelIdx = 0;
-
-function nextGeminiModel() {
-  const m = GEMINI_MODELS[geminiModelIdx % GEMINI_MODELS.length];
-  geminiModelIdx++;
-  return m;
-}
+let geminiKey = '';
+const OCR_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -485,8 +434,8 @@ let unsubscribe = null;
 let unsubscribeTeamDoc = null;
 let drugs = [];
 let currentFilter = 'all';
-let dangerDays = 30;
-let warnDays = 60;
+let expiryRefreshTimer;
+let dismissedExpiryNotice = '';
 let editingId = null;
 
 // ─── 로컬 설정 ───
@@ -501,25 +450,9 @@ function loadLocal() {
   return null;
 }
 
-async function saveSettings() {
-  const setDangerVal = parseInt(document.getElementById('set-danger').value);
-  const setWarnVal = parseInt(document.getElementById('set-warn').value);
-
-  // 입력값이 공백이거나 비정상적인 숫자인 경우 fallback 제공
-  dangerDays = isNaN(setDangerVal) || setDangerVal < 1 ? 30 : setDangerVal;
-  warnDays = isNaN(setWarnVal) || setWarnVal < 1 ? 60 : setWarnVal;
-
-  renderList();
-  if (!currentTeam) return;
-  try {
-    await setDoc(doc(db, 'teams', currentTeam), { dangerDays, warnDays }, { merge: true });
-    setSettingsSyncMsg('저장됨 (팀 전체 공유)');
-  } catch(e) { setSettingsSyncMsg('저장 실패: ' + e.message); }
-}
-
 async function saveGeminiKey() {
   const inputVal = document.getElementById('inp-gemini-key').value.trim();
-  geminiKey = inputVal || DEFAULT_GEMINI_KEY;
+  geminiKey = inputVal;
   if (!currentTeam) return;
   try {
     await setDoc(doc(db, 'teams', currentTeam), { geminiKey: inputVal }, { merge: true });
@@ -535,45 +468,6 @@ function setSettingsSyncMsg(msg) {
   window._settingsSyncTimer = setTimeout(() => { el.textContent = ''; }, 2500);
 }
 
-async function loadSettings() {
-  // 1) 팀 공유 설정(Firestore)을 우선 시도
-  let teamData = null;
-  if (currentTeam) {
-    try {
-      const snap = await getDoc(doc(db, 'teams', currentTeam));
-      if (snap.exists()) teamData = snap.data();
-    } catch(e) {}
-  }
-
-  if (teamData && (teamData.dangerDays || teamData.warnDays)) {
-    dangerDays = teamData.dangerDays || 30;
-    warnDays = teamData.warnDays || 60;
-  } else {
-    // 2) 팀 데이터가 없으면 로컬 캐시 fallback (과거 버전 호환)
-    try {
-      const s = localStorage.getItem('pharmacy_settings');
-      if (s) {
-        const p = JSON.parse(s);
-        dangerDays = p.dangerDays || 30;
-        warnDays = p.warnDays || 60;
-      }
-    } catch(e) {
-      dangerDays = 30;
-      warnDays = 60;
-    }
-  }
-  document.getElementById('set-danger').value = dangerDays;
-  document.getElementById('set-warn').value = warnDays;
-
-  // API Key: 팀 공유 설정 우선, 없으면 기본 내장 키
-  if (teamData && teamData.geminiKey) {
-    geminiKey = teamData.geminiKey;
-    document.getElementById('inp-gemini-key').value = teamData.geminiKey;
-  } else {
-    geminiKey = DEFAULT_GEMINI_KEY;
-    document.getElementById('inp-gemini-key').value = '';
-  }
-}
 function debounce(fn, wait) {
   let t = null;
   return function(...args) {
@@ -581,9 +475,7 @@ function debounce(fn, wait) {
     t = setTimeout(() => fn.apply(this, args), wait);
   };
 }
-const debouncedSaveSettings = debounce(saveSettings, 500);
 const debouncedSaveGeminiKey = debounce(saveGeminiKey, 500);
-window.saveSettings = debouncedSaveSettings;
 window.saveGeminiKey = debouncedSaveGeminiKey;
 
 // ─── 팀 입장/생성 ───
@@ -629,15 +521,15 @@ async function createTeam() {
 window.joinTeam = joinTeam;
 window.createTeam = createTeam;
 
-async function enterApp() {
+function enterApp() {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('main-app').style.display = 'flex';
   document.getElementById('header-team').textContent = currentTeam;
   document.getElementById('header-user').textContent = currentUser;
   document.getElementById('info-team-code').textContent = currentTeam;
   document.getElementById('info-user').textContent = currentUser;
-  await loadSettings();
   startListen();
+  scheduleExpiryRefresh();
 }
 
 function logout() {
@@ -645,6 +537,12 @@ function logout() {
   if (unsubscribeTeamDoc) { unsubscribeTeamDoc(); unsubscribeTeamDoc = null; }
   try { localStorage.removeItem('pharmacy_session'); } catch(e) {}
   currentTeam = null; currentUser = null; drugs = [];
+  geminiKey = '';
+  document.getElementById('inp-gemini-key').value = '';
+  dismissedExpiryNotice = '';
+  clearTimeout(expiryRefreshTimer);
+  resetAddForm();
+  renderList();
   document.getElementById('main-app').style.display = 'none';
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('login-error').textContent = '';
@@ -662,18 +560,12 @@ function startListen() {
     setSyncState('online');
   }, (err) => { setSyncState('offline'); console.error(err); });
 
-  // 팀 설정(알림 기준일, API 키)도 실시간 동기화 — 다른 직원이 바꾸면 즉시 반영
+  // 팀에서 설정한 인식 키를 실시간 동기화합니다.
   if (unsubscribeTeamDoc) unsubscribeTeamDoc();
   unsubscribeTeamDoc = onSnapshot(doc(db, 'teams', currentTeam), (snap) => {
-    if (!snap.exists()) return;
-    const d = snap.data();
-    if (typeof d.dangerDays === 'number') { dangerDays = d.dangerDays; document.getElementById('set-danger').value = dangerDays; }
-    if (typeof d.warnDays === 'number') { warnDays = d.warnDays; document.getElementById('set-warn').value = warnDays; }
-    if (typeof d.geminiKey === 'string') {
-      geminiKey = d.geminiKey || DEFAULT_GEMINI_KEY;
-      document.getElementById('inp-gemini-key').value = d.geminiKey;
-    }
-    renderList();
+    const key = snap.data()?.geminiKey;
+    geminiKey = typeof key === 'string' ? key.trim() : '';
+    document.getElementById('inp-gemini-key').value = geminiKey;
   });
 }
 
@@ -684,18 +576,54 @@ function setSyncState(state) {
   text.textContent = state === 'online' ? '실시간 동기화 중' : state === 'syncing' ? '연결 중...' : '연결 끊김';
 }
 
-// ─── 유틸 ───
-function getDaysLeft(expDate) {
-  const exp = new Date(expDate); exp.setHours(23,59,59,0);
-  const now = new Date(); now.setHours(0,0,0,0);
-  return Math.ceil((exp - now) / 86400000);
+// ─── 유효기간 ───
+const DAY_MS = 86400000;
+const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+function parseExpiryDate(value) {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
 }
-function getStatus(days) {
+
+function getKoreanToday() {
+  const today = new Date(Date.now() + KOREA_OFFSET_MS);
+  today.setUTCHours(0, 0, 0, 0);
+  return today;
+}
+
+function getDaysUntilMonthLimit(today, months) {
+  const limit = new Date(today);
+  limit.setUTCMonth(today.getUTCMonth() + months + 1, 0);
+  limit.setUTCDate(Math.min(today.getUTCDate(), limit.getUTCDate()));
+  return (limit - today) / DAY_MS;
+}
+
+function getStatus(days, warningLimit, goodLimit) {
+  if (!Number.isFinite(days)) return 'unknown';
   if (days < 0) return 'expired';
-  if (days <= dangerDays) return 'danger';
-  if (days <= warnDays) return 'warn';
-  return 'ok';
+  if (days <= 7) return 'danger';
+  if (days <= warningLimit) return 'warn';
+  if (days <= goodLimit) return 'ok';
+  return 'later';
 }
+
+function scheduleExpiryRefresh() {
+  clearTimeout(expiryRefreshTimer);
+  const midnight = getKoreanToday().getTime() + DAY_MS - KOREA_OFFSET_MS;
+  expiryRefreshTimer = setTimeout(() => {
+    if (!currentTeam) return;
+    renderList();
+    scheduleExpiryRefresh();
+  }, midnight - Date.now());
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !currentTeam) return;
+  renderList();
+  scheduleExpiryRefresh();
+});
+
 function formatExp(expDate) {
   const [y,m,d] = expDate.split('-');
   return y + '년 ' + parseInt(m) + '월 ' + parseInt(d) + '일';
@@ -705,22 +633,49 @@ function esc(s) {
 }
 
 // ─── 렌더링 ───
-function updateStats() {
-  let d=0, w=0;
-  drugs.forEach(drug => { const st = getStatus(getDaysLeft(drug.exp)); if(st==='danger') d++; else if(st==='warn') w++; });
-  document.getElementById('cnt-danger').textContent = d;
-  document.getElementById('cnt-warn').textContent = w;
+const expiryNotice = document.getElementById('expiry-notice');
+document.getElementById('expiry-notice-close').addEventListener('click', () => {
+  dismissedExpiryNotice = expiryNotice.dataset.key;
+  expiryNotice.hidden = true;
+});
+
+function updateStats(entries, today) {
+  const urgent = entries.filter(entry => entry.status === 'danger');
+  const warning = entries.filter(entry => entry.status === 'warn');
+  document.getElementById('cnt-danger').textContent = urgent.length;
+  document.getElementById('cnt-warn').textContent = warning.length;
+
+  const flagged = [...urgent, ...warning];
+  const key = today.toISOString() + JSON.stringify(flagged.map(({ drug, status }) => `${drug.id}:${status}`).sort());
+  expiryNotice.dataset.key = key;
+  expiryNotice.hidden = flagged.length === 0 || key === dismissedExpiryNotice;
+  if (!expiryNotice.hidden) {
+    const counts = [];
+    if (urgent.length) counts.push(`긴급 ${urgent.length}개`);
+    if (warning.length) counts.push(`주의 ${warning.length}개`);
+    const noticeText = document.getElementById('expiry-notice-text');
+    const message = `유효기간 임박 · ${counts.join(' · ')}`;
+    if (noticeText.textContent !== message) noticeText.textContent = message;
+  }
 }
 
 function renderList() {
-  updateStats();
+  const today = getKoreanToday();
+  const warningLimit = getDaysUntilMonthLimit(today, 1);
+  const goodLimit = getDaysUntilMonthLimit(today, 6);
+  const entries = drugs.map(drug => {
+    const expiry = parseExpiryDate(drug.exp);
+    const days = expiry ? (expiry - today) / DAY_MS : Infinity;
+    return { drug, days, status: getStatus(days, warningLimit, goodLimit) };
+  });
+  updateStats(entries, today);
   const container = document.getElementById('drug-list');
-  let filtered = drugs.filter(drug => { const st = getStatus(getDaysLeft(drug.exp)); return currentFilter==='all' || st===currentFilter; });
+  const filtered = entries.filter(({ status }) => currentFilter === 'all' || status === currentFilter);
   // pinned(먼저) 항목을 최상단으로, 그 다음은 유효기간 임박순
   filtered.sort((a,b) => {
-    const ap = a.pinned ? 1 : 0, bp = b.pinned ? 1 : 0;
+    const ap = a.drug.pinned ? 1 : 0, bp = b.drug.pinned ? 1 : 0;
     if (ap !== bp) return bp - ap;
-    return getDaysLeft(a.exp) - getDaysLeft(b.exp);
+    return a.days - b.days;
   });
   if (filtered.length === 0) {
     const msg = drugs.length === 0
@@ -729,15 +684,13 @@ function renderList() {
     container.innerHTML = '<div class="empty"><i class="ti ti-package-off"></i>' + msg + '</div>';
     return;
   }
-  container.innerHTML = filtered.map(drug => {
-    const days = getDaysLeft(drug.exp);
-    const st = getStatus(days);
-    const badgeText = {danger:'긴급',warn:'주의',ok:'양호',expired:'만료'}[st];
-    const daysText = days < 0 ? '만료됨' : days === 0 ? '오늘 만료' : days + '일 남음';
-    const daysColorClass = {danger:'v-danger',warn:'v-warn',ok:'v-ok',expired:'v-danger'}[st];
+  container.innerHTML = filtered.map(({ drug, days, status: st }) => {
+    const badgeText = { danger: '긴급', warn: '주의', ok: '양호', expired: '만료', later: '6개월 초과', unknown: '확인 필요' }[st];
+    const daysText = st === 'unknown' ? '날짜 확인 필요' : days < 0 ? '만료됨' : days === 0 ? '오늘 만료' : days + '일 남음';
+    const daysColorClass = { danger: 'v-danger', warn: 'v-warn', ok: 'v-ok', expired: 'v-danger' }[st] || '';
     const subParts = [];
     subParts.push('<span class="' + daysColorClass + '" style="font-weight:600;">' + daysText + '</span>');
-    subParts.push('<span class="drug-meta-text">' + formatExp(drug.exp) + (drug.qty ? ' · ' + esc(drug.qty) : '') + '</span>');
+    if (st !== 'unknown') subParts.push('<span class="drug-meta-text">' + formatExp(drug.exp) + (drug.qty ? ' · ' + esc(drug.qty) : '') + '</span>');
     if (drug.loc) subParts.push('<span class="drug-meta-text"><i class="ti ti-map-pin" style="font-size:11px;"></i> ' + esc(drug.loc) + '</span>');
     if (drug.addedBy) subParts.push('<span class="drug-meta-text"><i class="ti ti-user" style="font-size:11px;"></i> ' + esc(drug.addedBy) + '</span>');
     const subrow = subParts.map((p,i) => (i>0 ? '<span class="sep">·</span>' : '') + p).join('');
@@ -790,20 +743,36 @@ function setFilter(f, el) {
 window.setFilter = setFilter;
 
 function resetAddForm() {
+  for (const request of ocrRequests.values()) request.abort();
+  ocrRequests.clear();
+  autoFilledValues.clear();
   ['inp-name','inp-exp','inp-loc','inp-qty'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('preview-name-box').style.display = 'none';
   document.getElementById('preview-exp-box').style.display = 'none';
-  document.getElementById('ocr-log').style.display = 'none';
-  document.getElementById('analyzing').style.display = 'none';
+  setOcrResult('name', '');
+  setOcrResult('exp', '');
+  updateOcrProgress();
   document.getElementById('cam-name-btn').classList.remove('done');
   document.getElementById('cam-exp-btn').classList.remove('done');
 }
 
 // ─── CRUD ───
+const expiryInput = document.getElementById('inp-exp');
+expiryInput.addEventListener('input', () => {
+  const digits = expiryInput.value.replace(/\D/g, '');
+  if (digits !== expiryInput.value) expiryInput.value = digits;
+});
+
 async function addDrug() {
   const name = document.getElementById('inp-name').value.trim();
-  const exp = document.getElementById('inp-exp').value;
-  if (!name || !exp) { alert('약품명과 유효기간은 필수입니다.'); return; }
+  if (!name || !expiryInput.value) { alert('약품명과 유효기간은 필수입니다.'); return; }
+  const digits = expiryInput.value;
+  const exp = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+  if (!parseExpiryDate(exp)) {
+    alert('유효기간을 올바른 날짜로 입력해주세요. 예) 20271231');
+    expiryInput.focus();
+    return;
+  }
   try {
     await addDoc(collection(db, 'teams', currentTeam, 'drugs'), {
       name, exp,
@@ -813,6 +782,7 @@ async function addDrug() {
       addedAt: new Date().toISOString()
     });
     alert('저장되었습니다!');
+    resetAddForm();
     switchTab('list');
   } catch(e) { alert('저장 실패: ' + e.message); }
 }
@@ -879,79 +849,166 @@ function exportData() {
 window.exportData = exportData;
 
 // ─── OCR ───
-function addOcrLog(html) {
-  const log = document.getElementById('ocr-log');
-  log.style.display = 'block';
-  log.innerHTML += '<div class="ocr-log-item">' + html + '</div>';
+const ocrRequests = new Map();
+const autoFilledValues = new Map();
+const ocrLabels = { name: '약품명', exp: '유효기간' };
+const photoTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
+const keyError = '설정 → API 설정에서 유효한 Gemini API 키를 확인해주세요.';
+
+const ocrPrompts = {
+  name: '약 포장에 인쇄된 제품명만 읽으세요. 제품명에 붙은 정·캡슐 등 제형과 함량은 보이는 그대로 포함하세요. 제조사, 성분명, 로트 번호, 품목코드를 제품명으로 쓰지 마세요. qty는 30정처럼 명시된 포장 수량만 읽으세요. 보이지 않거나 확실히 읽을 수 없는 항목은 null로 응답하세요.',
+  exp: '약 포장에 인쇄된 유효기간, 사용기한, EXP, EXPIRY 또는 날짜 뒤의 “까지” 표기를 찾아 만료 날짜만 읽으세요. 제조일(MFG, MFD), 제조번호(LOT), 바코드는 제외하세요. YYYY.MM.DD, YY.MM.DD, YYYYMMDD, YYYY년 M월 D일을 YYYY-MM-DD로 정리하세요. 두 자리 연도는 2000년대로 해석하세요. 일자가 없거나, 월일 순서가 모호하거나, 숫자가 확실히 보이지 않으면 추정하지 말고 null로 응답하세요.'
+};
+
+function readPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(new Error('사진 파일을 읽을 수 없습니다. 다시 촬영해주세요.'));
+    reader.readAsDataURL(file);
+  });
 }
-async function analyzeImage(base64Data, mode) {
-  const analyzing = document.getElementById('analyzing');
-  document.getElementById('analyzing-msg').textContent = mode === 'name' ? '약품명 인식 중...' : '유효기간 인식 중...';
-  analyzing.style.display = 'block';
-  const prompt = mode === 'name'
-    ? '이 약품 이미지에서 약품명과 수량만 추출하여 JSON만 응답하세요 (다른 텍스트 없이): {"name":"약품명","qty":"수량"} 없으면 null.'
-    : '이 약품 이미지에서 유효기간만 추출하여 JSON만 응답하세요 (다른 텍스트 없이): {"exp":"YYYY-MM-DD"} YYYY-MM-DD 형식. 없으면 null.';
-  
-  // 호출 시마다 1->2->3->4 순서대로 순환 선택
-  const model = nextGeminiModel();
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': geminiKey
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [
-          { inline_data: { mime_type: 'image/jpeg', data: base64Data } },
-          { text: prompt }
-        ]}],
-        generationConfig: { maxOutputTokens: 300, temperature: 0 }
-      })
-    });
-    const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = JSON.parse(text.replace(/```json|```/g,'').trim());
-    analyzing.style.display = 'none';
-    addOcrLog('<i class="ti ti-cpu" style="font-size:11px;margin-right:3px;color:var(--text3);"></i><span style="font-size:11px;color:var(--text3);">' + model + '</span>');
-    if (mode === 'name') {
-      if (parsed.name) { document.getElementById('inp-name').value = parsed.name; addOcrLog('<i class="ti ti-check" style="color:#3B6D11;margin-right:4px;"></i>약품명: <b>' + esc(parsed.name) + '</b>'); }
-      else addOcrLog('<i class="ti ti-alert-circle" style="color:#BA7517;margin-right:4px;"></i>약품명 인식 실패 — 직접 입력');
-      if (parsed.qty) document.getElementById('inp-qty').value = parsed.qty;
-    } else {
-      if (parsed.exp) { document.getElementById('inp-exp').value = parsed.exp; addOcrLog('<i class="ti ti-check" style="color:#3B6D11;margin-right:4px;"></i>유효기간: <b>' + esc(parsed.exp) + '</b>'); }
-      else addOcrLog('<i class="ti ti-alert-circle" style="color:#BA7517;margin-right:4px;"></i>유효기간 인식 실패 — 직접 입력');
+
+function setOcrResult(mode, message) {
+  const result = document.getElementById('ocr-result-' + mode);
+  result.textContent = message;
+  result.hidden = !message;
+  const log = document.getElementById('ocr-log');
+  log.style.display = log.querySelector('.ocr-log-item:not([hidden])') ? 'block' : 'none';
+}
+
+function updateOcrProgress() {
+  const pending = [...ocrRequests.keys()].map(mode => ocrLabels[mode]);
+  document.getElementById('analyzing-msg').textContent = pending.join(' · ') + ' 인식 중...';
+  document.getElementById('analyzing').style.display = pending.length ? 'block' : 'none';
+}
+
+async function requestPhotoOcr(data, mimeType, mode, signal) {
+  const apiKey = geminiKey;
+  if (!apiKey) throw new Error(keyError);
+  const fields = mode === 'name' ? ['name', 'qty'] : ['exp'];
+  const body = JSON.stringify({
+    contents: [{ parts: [{ inlineData: { mimeType, data } }, { text: ocrPrompts[mode] }] }],
+    generationConfig: {
+      maxOutputTokens: 512,
+      thinkingConfig: { thinkingLevel: 'MINIMAL' },
+      mediaResolution: 'MEDIA_RESOLUTION_HIGH',
+      responseMimeType: 'application/json',
+      responseJsonSchema: {
+        type: 'object',
+        properties: Object.fromEntries(fields.map(field => [field, { type: ['string', 'null'] }])),
+        required: fields
+      }
     }
-  } catch(err) {
-    analyzing.style.display = 'none';
-    addOcrLog('<i class="ti ti-alert-circle" style="color:#E24B4A;margin-right:4px;"></i>' + (mode==='name'?'약품명':'유효기간') + ' 인식 오류 (' + model + ')');
+  });
+
+  let readWithoutResult = false;
+  for (const model of OCR_MODELS) {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body,
+      signal
+    });
+    const payload = await response.json().catch(() => null);
+    if (response.ok) {
+      const parts = payload?.candidates?.[0]?.content?.parts || [];
+      const text = parts.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('');
+      const result = text ? JSON.parse(text) : null;
+      if (mode === 'name' ? typeof result?.name === 'string' && result.name.trim() : parseExpiryDate(result?.exp)) return result;
+      readWithoutResult = true;
+      continue;
+    }
+
+    if (readWithoutResult) return null;
+    const keyRejected = payload?.error?.details?.some(detail => detail.reason?.startsWith('API_KEY_'));
+    if (response.status === 401 || response.status === 403 || keyRejected) throw new Error(keyError);
+    if (![404, 429, 500, 502, 503, 504].includes(response.status)) {
+      throw new Error('인식 서비스에서 사진을 처리하지 못했습니다. 다시 촬영해주세요.');
+    }
+    if (model === OCR_MODELS.at(-1)) {
+      const message = response.status === 429
+        ? '인식 요청 한도에 도달했습니다. 잠시 후 다시 시도해주세요.'
+        : '인식 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.';
+      throw new Error(message);
+    }
+  }
+  return null;
+}
+
+async function recognizePhoto(file, mode) {
+  ocrRequests.get(mode)?.abort();
+  const request = new AbortController();
+  ocrRequests.set(mode, request);
+  const timeout = setTimeout(() => request.abort(new DOMException('인식 시간이 초과됐습니다. 다시 촬영해주세요.', 'TimeoutError')), 25000);
+  const button = document.getElementById('cam-' + mode + '-btn');
+  const preview = document.getElementById('preview-' + mode);
+  const box = document.getElementById('preview-' + mode + '-box');
+  const input = document.getElementById('inp-' + mode);
+  const qty = document.getElementById('inp-qty');
+  const fields = mode === 'name' ? [input, qty] : [input];
+  for (const field of fields) {
+    if (field.value === autoFilledValues.get(field.id)) field.value = '';
+    autoFilledValues.delete(field.id);
+  }
+  const initialValue = input.value;
+  const initialQty = qty.value;
+  button.classList.remove('done');
+  box.style.display = 'none';
+  setOcrResult(mode, '');
+  updateOcrProgress();
+
+  try {
+    const mimeType = Object.values(photoTypes).includes(file.type) ? file.type : photoTypes[file.name.split('.').pop().toLowerCase()];
+    if (!mimeType) throw new Error('JPG, PNG, WEBP, HEIC 또는 HEIF 사진을 선택해주세요.');
+    if (file.size > 14000000) throw new Error('사진 용량이 너무 큽니다. 글자가 선명하게 보이도록 가까이서 다시 촬영해주세요.');
+    const data = await readPhoto(file);
+    if (request.signal.aborted) throw request.signal.reason;
+    preview.onerror = () => { box.style.display = 'none'; };
+    preview.src = 'data:' + mimeType + ';base64,' + data;
+    box.style.display = 'block';
+
+    const result = await requestPhotoOcr(data, mimeType, mode, request.signal);
+    if (request.signal.aborted) throw request.signal.reason;
+    if (!result) {
+      setOcrResult(mode, ocrLabels[mode] + '을 확인할 수 없습니다. 글자가 선명하게 보이도록 다시 찍거나 직접 입력해주세요.');
+      return;
+    }
+
+    const value = mode === 'name' ? result.name.trim() : result.exp.replace(/-/g, '');
+    if (input.value === initialValue) {
+      input.value = value;
+      autoFilledValues.set(input.id, value);
+      button.classList.add('done');
+    }
+    if (mode === 'name' && qty.value === initialQty && typeof result.qty === 'string' && result.qty.trim()) {
+      qty.value = result.qty.trim();
+      autoFilledValues.set(qty.id, qty.value);
+    }
+    setOcrResult(mode, ocrLabels[mode] + ': ' + (mode === 'name' ? value : result.exp) + ' · 저장 전에 포장 표기를 확인해주세요.');
+  } catch (error) {
+    if (ocrRequests.get(mode) !== request) return;
+    const message = error instanceof TypeError || error instanceof SyntaxError
+      ? '인식 결과를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.'
+      : error.message;
+    setOcrResult(mode, ocrLabels[mode] + ' · ' + message);
+  } finally {
+    clearTimeout(timeout);
+    if (ocrRequests.get(mode) === request) {
+      ocrRequests.delete(mode);
+      updateOcrProgress();
+    }
   }
 }
 
-document.getElementById('cameraNameInput').addEventListener('change', async function(e) {
-  const file = e.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async function(ev) {
-    document.getElementById('preview-name').src = ev.target.result;
-    document.getElementById('preview-name-box').style.display = 'block';
-    document.getElementById('cam-name-btn').classList.add('done');
-    await analyzeImage(ev.target.result.split(',')[1], 'name');
-  };
-  reader.readAsDataURL(file); e.target.value = '';
-});
-
-document.getElementById('cameraExpInput').addEventListener('change', async function(e) {
-  const file = e.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async function(ev) {
-    document.getElementById('preview-exp').src = ev.target.result;
-    document.getElementById('preview-exp-box').style.display = 'block';
-    document.getElementById('cam-exp-btn').classList.add('done');
-    await analyzeImage(ev.target.result.split(',')[1], 'exp');
-  };
-  reader.readAsDataURL(file); e.target.value = '';
-});
+for (const mode of ['name', 'exp']) {
+  const input = document.getElementById(mode === 'name' ? 'cameraNameInput' : 'cameraExpInput');
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    input.value = '';
+    if (file) recognizePhoto(file, mode);
+  });
+}
 
 // ─── 날짜 표시 ───
 document.getElementById('today-date') && (document.getElementById('today-date').textContent = new Date().toLocaleDateString('ko-KR', { year:'numeric', month:'long', day:'numeric' }));
