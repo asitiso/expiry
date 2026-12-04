@@ -35,35 +35,73 @@ internal static class HostPolicyTests
             Assert(HostPolicy.CatalogShard(rejected, "GET") == null, "leaves request to WebView2: " + rejected);
         }
 
-        string sound;
-        double volume;
         const string beep = "{\"type\":\"expiry-alert\",\"sound\":\"beep\",\"volume\":0.35}";
-        Assert(HostPolicy.TryReadAlert(trusted, beep, out sound, out volume), "trusted beep accepted");
-        Assert(sound == "beep" && Math.Abs(volume - 0.35) < 0.00001, "tone and volume preserved");
-        Assert(HostPolicy.TryReadAlert(trusted, beep.Replace("beep", "bell").Replace("0.35", "0"), out sound, out volume)
-            && sound == "bell" && volume == 0, "zero volume accepted");
-        Assert(HostPolicy.TryReadAlert(trusted, beep.Replace("beep", "chime").Replace("0.35", "1"), out sound, out volume)
-            && sound == "chime" && volume == 1, "full volume accepted");
-        Assert(!HostPolicy.TryReadAlert("https://asitiso.github.io/", beep, out sound, out volume), "checks message source");
+        const string startupGet = "{\"type\":\"expiry-startup-get\"}";
+        const string startupSet = "{\"type\":\"expiry-startup-set\",\"enabled\":true}";
+        const string weekly = "{\"type\":\"expiry-show-weekly\"}";
+        HostMessage alert = HostPolicy.ReadMessage(trusted, beep);
+        Assert(alert != null && alert.Kind == HostMessageKind.Alert, "trusted beep accepted");
+        Assert(alert.Sound == "beep" && Math.Abs(alert.Volume - 0.35) < 0.00001 && alert.Repeat == 1,
+            "legacy alert preserves tone and volume and plays once");
+        Assert(HostPolicy.ReadMessage(trusted, beep.Replace("0.35", "0")).Volume == 0, "zero volume accepted");
+        Assert(HostPolicy.ReadMessage(trusted, beep.Replace("0.35", "1")).Volume == 1, "full volume accepted");
+        Assert(HostPolicy.ReadMessage(trusted, startupGet).Kind == HostMessageKind.StartupGet, "startup handshake accepted");
+        Assert(HostPolicy.ReadMessage(trusted, startupSet).Enabled, "startup enable accepted");
+        Assert(!HostPolicy.ReadMessage(trusted, startupSet.Replace("true", "false")).Enabled, "startup opt-out accepted");
+        Assert(HostPolicy.ReadMessage(trusted, weekly).Kind == HostMessageKind.ShowWeekly, "weekly foreground request accepted");
+        foreach (string valid in new[] { beep, startupGet, startupSet, weekly })
+        {
+            Assert(HostPolicy.ReadMessage("https://asitiso.github.io/", valid) == null, "checks message source");
+        }
         foreach (string invalid in new[] {
             null, "{", "[]", new string(' ', 300) + beep, beep.Replace("expiry-alert", "notify"),
             beep.Replace("beep", "other"), beep.Replace("0.35", "\"0.35\""), beep.Replace("0.35", "true"),
             beep.Replace("0.35", "-0.1"), beep.Replace("0.35", "1.1"), beep.Replace("0.35", "1e10000"),
             beep.Replace("0.35", "[0.35]"), beep.Replace("\"type\"", "\"other\""),
-            beep.Replace("0.35", "0.35,\"extra\":true")
+            beep.Replace("0.35", "0.35,\"extra\":true"), startupSet.Replace("true", "\"true\""),
+            startupSet.Replace("true", "1"), startupSet.Replace(",\"enabled\":true", ""),
+            startupSet.Replace("true", "true,\"extra\":true"), startupGet.Replace("}", ",\"enabled\":true}"),
+            weekly.Replace("}", ",\"extra\":true}")
         })
         {
-            Assert(!HostPolicy.TryReadAlert(trusted, invalid, out sound, out volume), "rejects malformed input " + invalid);
+            Assert(HostPolicy.ReadMessage(trusted, invalid) == null, "rejects malformed input " + invalid);
+        }
+        foreach (string invalid in new[] { "0", "6", "-1", "1.2", "true", "null", "\"2\"", "2,\"extra\":true" })
+        {
+            Assert(HostPolicy.ReadMessage(trusted, beep.Replace("}", ",\"repeat\":" + invalid + "}")) == null,
+                "rejects invalid repeat " + invalid);
         }
 
         byte[] previousTone = null;
-        foreach (string name in new[] { "beep", "chime", "bell" })
+        foreach (string name in new[] { "beep", "chime", "bell", "digital", "marimba", "soft", "pulse", "bright" })
         {
-            byte[] full = AlertTones.CreateWave(name, 1);
-            byte[] quiet = AlertTones.CreateWave(name, 0.25);
+            HostMessage repeated = HostPolicy.ReadMessage(trusted, beep.Replace("beep", name).Replace("}", ",\"repeat\":5}"));
+            Assert(repeated != null && repeated.Sound == name && repeated.Repeat == 5, "accepts " + name + " five times");
+            byte[] full = AlertTones.CreateWave(name, 1, 1);
+            byte[] quiet = AlertTones.CreateWave(name, 0.25, 1);
             Assert(Peak(full) > 1000 && Math.Abs(Peak(full) * 0.25 - Peak(quiet)) < 2, "scales " + name);
             Assert(previousTone == null || previousTone.Length != full.Length, "distinct tones");
             previousTone = full;
+
+            byte[] five = AlertTones.CreateWave(name, 1, 5);
+            int noteBytes = full.Length - 44;
+            const int gapBytes = 14112; // 320 ms at 22,050 samples/second and 2 bytes/sample.
+            Assert(five.Length == 44 + noteBytes * 5 + gapBytes * 4 && Peak(five) == Peak(full), "repeat duration and volume");
+            for (int index = 0; index < 5; index++)
+            {
+                int start = 44 + index * (noteBytes + gapBytes);
+                for (int offset = 0; offset < noteBytes; offset++)
+                {
+                    Assert(five[start + offset] == full[44 + offset], "repeats same native tone");
+                }
+                if (index != 4)
+                {
+                    for (int offset = 0; offset < gapBytes; offset++)
+                    {
+                        Assert(five[start + noteBytes + offset] == 0, "repeat gap is silent");
+                    }
+                }
+            }
         }
 
         Console.WriteLine("Host navigation, catalog request policy, alert message validation, and PCM tone checks passed.");

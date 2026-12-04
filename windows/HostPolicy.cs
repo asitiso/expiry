@@ -3,6 +3,23 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
+internal enum HostMessageKind
+{
+    Alert,
+    StartupGet,
+    StartupSet,
+    ShowWeekly
+}
+
+internal sealed class HostMessage
+{
+    internal HostMessageKind Kind;
+    internal string Sound;
+    internal double Volume;
+    internal int Repeat;
+    internal bool Enabled;
+}
+
 internal static class HostPolicy
 {
     private const string AppOrigin = "https://asitiso.github.io";
@@ -38,14 +55,12 @@ internal static class HostPolicy
             && uri.UserInfo.Length == 0;
     }
 
-    internal static bool TryReadAlert(string source, string json, out string sound, out double volume)
+    internal static HostMessage ReadMessage(string source, string json)
     {
         const int maxMessageLength = 256;
-        sound = null;
-        volume = 0;
         if (!AllowsDocument(source) || string.IsNullOrEmpty(json) || json.Length > maxMessageLength)
         {
-            return false;
+            return null;
         }
 
         IDictionary<string, object> fields;
@@ -56,40 +71,72 @@ internal static class HostPolicy
         }
         catch (ArgumentException)
         {
-            return false;
+            return null;
         }
         catch (InvalidOperationException)
         {
-            return false;
+            return null;
         }
 
-        object kind;
+        object type;
+        if (fields == null || !fields.TryGetValue("type", out type))
+        {
+            return null;
+        }
+        switch (type as string)
+        {
+            case "expiry-alert":
+                return ReadAlert(fields);
+            case "expiry-startup-get":
+                return fields.Count == 1 ? new HostMessage { Kind = HostMessageKind.StartupGet } : null;
+            case "expiry-startup-set":
+                object enabled;
+                return fields.Count == 2 && fields.TryGetValue("enabled", out enabled) && enabled is bool
+                    ? new HostMessage { Kind = HostMessageKind.StartupSet, Enabled = (bool)enabled }
+                    : null;
+            case "expiry-show-weekly":
+                return fields.Count == 1 ? new HostMessage { Kind = HostMessageKind.ShowWeekly } : null;
+            default:
+                return null;
+        }
+    }
+
+    private static HostMessage ReadAlert(IDictionary<string, object> fields)
+    {
         object tone;
         object level;
-        if (fields == null || fields.Count != 3
-            || !fields.TryGetValue("type", out kind) || (kind as string) != "expiry-alert"
+        if (fields.Count < 3 || fields.Count > 4
             || !fields.TryGetValue("sound", out tone) || !fields.TryGetValue("volume", out level))
         {
-            return false;
+            return null;
         }
 
         string name = tone as string;
-        if (name != "beep" && name != "chime" && name != "bell")
+        if (name != "beep" && name != "chime" && name != "bell" && name != "digital"
+            && name != "marimba" && name != "soft" && name != "pulse" && name != "bright")
         {
-            return false;
+            return null;
         }
         if (!(level is int || level is long || level is decimal || level is double))
         {
-            return false;
+            return null;
         }
 
         double value = Convert.ToDouble(level);
         if (!(value >= 0 && value <= 1))
         {
-            return false;
+            return null;
         }
-        sound = name;
-        volume = value;
-        return true;
+        int repeat = 1;
+        if (fields.Count == 4)
+        {
+            object count;
+            if (!fields.TryGetValue("repeat", out count) || !(count is int) || (int)count < 1 || (int)count > 5)
+            {
+                return null;
+            }
+            repeat = (int)count;
+        }
+        return new HostMessage { Kind = HostMessageKind.Alert, Sound = name, Volume = value, Repeat = repeat };
     }
 }

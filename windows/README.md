@@ -14,4 +14,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\build.ps1 -Out
 
 앱은 바코드 조회 시 `DrugCatalog.zip`에서 해당 접두어에 맞는 JSON을 읽습니다. 파일이 없거나 웹 화면이 최신 제품 정보를 요청하면 WebView2가 웹에서 조회합니다. 화면을 실행하고 팀 데이터를 동기화하려면 인터넷 연결이 필요합니다.
 
-앱은 `https://asitiso.github.io/expiry/?desktop=1`을 전용 WebView2 창에 표시합니다. 다른 사이트로 이동하는 페이지 요청과 새 창을 차단합니다. WebView2 프로필은 `%LOCALAPPDATA%\ExpiryManager\WebView2`에 두어 Windows 앱에서 사용한 팀 선택을 보존합니다. Microsoft Edge WebView2 Runtime 자동 업데이트는 Windows에 설치된 Evergreen Runtime이 담당합니다.
+앱은 `https://asitiso.github.io/expiry/?desktop=1`을 전용 WebView2 창에 표시합니다. 다른 사이트로 이동하는 페이지 요청과 새 창을 차단합니다. `%LOCALAPPDATA%\ExpiryManager\WebView2` 경로에 팀과 이름, 대시보드 필터, 알림음 설정을 보존합니다. 팀별 유효기간 기준은 팀 문서에 저장해 웹과 Windows에 적용합니다. Microsoft Edge WebView2 Runtime 자동 업데이트는 Windows에 설치된 Evergreen Runtime이 담당합니다.
+
+첫 수동 실행 시 현재 Windows 사용자의 시작 프로그램에 등록합니다. 설정에서 해제하면 이후 실행에도 꺼진 상태를 보존합니다. Windows 로그인 시 알림 영역에서 시작하며 정기 알림이 도착하면 창을 엽니다. 압축을 푼 폴더를 옮긴 뒤에는 새 경로에서 프로그램을 직접 실행해 등록 경로를 갱신할 수 있습니다.
