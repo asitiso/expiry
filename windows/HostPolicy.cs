@@ -1,20 +1,41 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 internal static class HostPolicy
 {
-    internal const string DashboardUrl = "https://asitiso.github.io/expiry/?desktop=1";
+    private const string AppOrigin = "https://asitiso.github.io";
+    internal const string DashboardUrl = AppOrigin + "/expiry/?desktop=1";
+    internal const string CatalogUrlFilter = AppOrigin + "/expiry/catalog/*";
+    private static readonly Regex CatalogPath = new Regex(@"\A/expiry/catalog/([0-9]{7}\.json)\z", RegexOptions.CultureInvariant);
 
     internal static bool AllowsDocument(string address)
     {
         Uri uri;
+        return TryTrustedOrigin(address, out uri)
+            && (uri.AbsolutePath == "/expiry/" || uri.AbsolutePath == "/expiry/index.html");
+    }
+
+    internal static string CatalogShard(string address, string method)
+    {
+        Uri uri;
+        if (method != "GET" || !TryTrustedOrigin(address, out uri) || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+        {
+            return null;
+        }
+
+        Match match = CatalogPath.Match(uri.AbsolutePath);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    private static bool TryTrustedOrigin(string address, out Uri uri)
+    {
         return Uri.TryCreate(address, UriKind.Absolute, out uri)
             && uri.Scheme == Uri.UriSchemeHttps
             && uri.Host == "asitiso.github.io"
             && uri.IsDefaultPort
-            && uri.UserInfo.Length == 0
-            && (uri.AbsolutePath == "/expiry/" || uri.AbsolutePath == "/expiry/index.html");
+            && uri.UserInfo.Length == 0;
     }
 
     internal static bool TryReadAlert(string source, string json, out string sound, out double volume)

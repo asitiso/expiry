@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Media;
 using System.Reflection;
@@ -37,6 +38,7 @@ internal sealed class ExpiryWindow : Form
     private readonly ContextMenuStrip trayMenu;
     private readonly NotifyIcon trayIcon;
     private readonly SoundPlayer player = new SoundPlayer();
+    private readonly LocalDrugCatalog localCatalog = new LocalDrugCatalog();
     private MemoryStream tone;
     private ulong? navigationId;
     private FormWindowState restoreState = FormWindowState.Normal;
@@ -137,6 +139,28 @@ internal sealed class ExpiryWindow : Form
         core.NewWindowRequested += (sender, args) => args.Handled = true;
         core.NavigationCompleted += DashboardLoaded;
         core.WebMessageReceived += ReceiveAlert;
+        core.AddWebResourceRequestedFilter(HostPolicy.CatalogUrlFilter, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.Document);
+        core.WebResourceRequested += ServeCatalog;
+    }
+
+    private void ServeCatalog(object sender, CoreWebView2WebResourceRequestedEventArgs args)
+    {
+        var core = (CoreWebView2)sender;
+        string shard = HostPolicy.CatalogShard(args.Request.Uri, args.Request.Method);
+        if (shard == null || !HostPolicy.AllowsDocument(core.Source))
+        {
+            return;
+        }
+
+        MemoryStream content = localCatalog.ReadShard(shard);
+        if (content != null)
+        {
+            args.Response = core.Environment.CreateWebResourceResponse(content, 200, "OK",
+                "Content-Type: application/json; charset=utf-8\r\n"
+                + "Content-Length: " + content.Length.ToString(CultureInfo.InvariantCulture) + "\r\n"
+                + "Cache-Control: no-store\r\n"
+                + "X-Expiry-Local-Catalog: 1");
+        }
     }
 
     private void CheckNavigation(object sender, CoreWebView2NavigationStartingEventArgs args)
@@ -247,6 +271,7 @@ internal sealed class ExpiryWindow : Form
             trayIcon.Dispose();
             trayMenu.Dispose();
             player.Dispose();
+            localCatalog.Dispose();
             if (tone != null)
             {
                 tone.Dispose();

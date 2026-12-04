@@ -29,11 +29,19 @@ function writeLocal(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
 }
 
-function countStatuses(entries) {
+function countStatuses(entries, queues) {
   const counts = Object.fromEntries(STATUS_NAMES.map(status => [status, 0]));
   counts.all = entries.length;
-  for (const { status } of entries) {
-    if (status !== 'all' && Object.hasOwn(counts, status)) counts[status]++;
+  for (const entry of entries) {
+    const { status } = entry;
+    if (status === 'all' || !Object.hasOwn(counts, status)) continue;
+    counts[status]++;
+    const queue = queues?.[status];
+    if (!queue) continue;
+    const position = queue.findIndex(item => entry.days < item.days);
+    if (position >= 0) queue.splice(position, 0, entry);
+    else if (queue.length < QUEUE_LIMIT) queue.push(entry);
+    if (queue.length > QUEUE_LIMIT) queue.pop();
   }
   return counts;
 }
@@ -87,12 +95,10 @@ function addEditCell(row, drug, onOpen) {
   cell.append(button);
 }
 
-function renderQueue(queue, entries, status, onOpen) {
+function renderQueue(queue, rows, onOpen) {
   const table = queue.querySelector('table');
   const empty = queue.querySelector('.desktop-queue-empty');
   const body = table.tBodies[0];
-  const rows = entries.filter(entry => entry.status === status)
-    .sort((a, b) => a.days - b.days).slice(0, QUEUE_LIMIT);
   const key = JSON.stringify(rows.map(({ drug, days }) => [drug.id, drug.name, drug.loc, drug.exp, days]));
   if (body.dataset.key === key) return;
   body.dataset.key = key;
@@ -112,16 +118,11 @@ function renderQueue(queue, entries, status, onOpen) {
   }
 }
 
-function renderWeeklyTable(panel, rows, team, onOpen) {
-  const body = panel.querySelector('tbody');
-  const key = JSON.stringify(rows.map(({ key, drug, days, label }) => [key, drug.name, drug.loc, drug.exp, days, label]));
-  if (body.dataset.key === key) return;
-  body.dataset.key = key;
-  panel.querySelector('.desktop-weekly-scroll').hidden = rows.length === 0;
-  body.replaceChildren();
+function renderWeeklyTable(body, rows, team, onOpen) {
+  const content = document.createDocumentFragment();
   for (const { team: rowTeam, drug, days, label, expired } of rows) {
     const name = drug.name || '이름 미입력';
-    const row = body.insertRow();
+    const row = document.createElement('tr');
     addTextCell(row, teamLabel(rowTeam), 'desktop-weekly-team');
     addTextCell(row, name, 'desktop-queue-name');
     addTextCell(row, drug.loc || '위치 미입력', 'desktop-queue-location');
@@ -132,7 +133,9 @@ function renderWeeklyTable(panel, rows, team, onOpen) {
     const badge = addTextCell(row, label, label ? 'desktop-weekly-annotation' : '');
     if (expired) badge.classList.add('desktop-weekly-expired');
     if (onOpen) addEditCell(row, drug, rowTeam === team ? onOpen : null);
+    content.append(row);
   }
+  body.replaceChildren(content);
 }
 
 function installSoundSettings(settingsTab, feedback) {
@@ -256,7 +259,9 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
       ${STATUS_NAMES.map(statusButton).join('')}
     </div>
     <div class="desktop-other-team" id="desktop-other-team" hidden>
-      <p><strong></strong></p><div class="desktop-other-counts"></div>
+      <p><strong></strong></p>
+      <span class="desktop-other-status"></span>
+      <div class="desktop-other-counts" hidden>${STATUS_NAMES.map(status => `<span class="desktop-tone-${status}"></span>`).join('')}</div>
     </div>
     <details class="desktop-weekly" id="desktop-weekly">
       <summary><strong>목요일 주간 알림</strong><span id="desktop-weekly-summary">현황 동기화 중…</span></summary>
@@ -280,11 +285,15 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
   const teamTitle = dashboard.querySelector('#desktop-team');
   const otherTeam = dashboard.querySelector('#desktop-other-team');
   const otherTitle = otherTeam.querySelector('strong');
+  const otherStatus = otherTeam.querySelector('.desktop-other-status');
   const otherCounts = otherTeam.querySelector('.desktop-other-counts');
+  const otherCountItems = [...otherCounts.children];
   const todayLabel = dashboard.querySelector('time');
   const weekly = dashboard.querySelector('#desktop-weekly');
   const weeklySummary = weekly.querySelector('#desktop-weekly-summary');
   const weeklyStatus = weekly.querySelector('#desktop-weekly-state');
+  const weeklyScroll = weekly.querySelector('.desktop-weekly-scroll');
+  const weeklyBody = weekly.querySelector('tbody');
   const weeklyHome = document.createComment('Weekly report location');
   weekly.before(weeklyHome);
   const weeklyDialog = document.createElement('dialog');
@@ -292,7 +301,13 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
   weeklyDialog.setAttribute('aria-labelledby', 'desktop-weekly-dialog-title');
   weeklyDialog.innerHTML = '<header><h2 id="desktop-weekly-dialog-title">목요일 유효기간 알림</h2><button type="button" class="btn">알림 닫기</button></header>';
   weeklyDialog.querySelector('button').addEventListener('click', () => weeklyDialog.close());
-  weeklyDialog.addEventListener('close', () => weeklyHome.after(weekly));
+  let weeklyWasOpen = false;
+  weeklyDialog.addEventListener('close', () => {
+    weekly.open = weeklyWasOpen;
+    weeklyHome.after(weekly);
+    mountWeeklyTable();
+  });
+  weekly.addEventListener('toggle', mountWeeklyTable);
   main.append(weeklyDialog);
   const openWeeklyDrug = onOpen && ((id, event) => {
     if (weeklyDialog.open) weeklyDialog.close();
@@ -361,6 +376,9 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
   const weeklyHistory = new Map();
   let currentTeamData;
   let otherTeamData;
+  let cachedWeeklyReport;
+  let activeWeeklyReport;
+  let mountedWeeklyReport;
   let weeklyTimer;
   let pendingDate;
   let notifiedDate = readLocal(WEEKLY_ALERT_KEY);
@@ -395,6 +413,15 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
   });
   window.addEventListener('focus', refreshWeekly);
 
+  function mountWeeklyTable() {
+    const report = weekly.open && activeWeeklyReport?.rows.length ? activeWeeklyReport : undefined;
+    if (mountedWeeklyReport === report) return;
+    mountedWeeklyReport = report;
+    weeklyScroll.hidden = !report;
+    if (report) renderWeeklyTable(weeklyBody, report.rows, report.team, openWeeklyDrug);
+    else weeklyBody.replaceChildren();
+  }
+
   function refreshWeekly() {
     clearTimeout(weeklyTimer);
     if (!currentTeamData?.team) return;
@@ -403,37 +430,51 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
     weeklyTimer = setTimeout(refreshWeekly, Math.max(100, schedule.nextAt - now + 20));
     const { team, entries, ready } = currentTeamData;
     const expectedOther = team === 'Q1' ? 'Q2' : team === 'Q2' ? 'Q1' : '';
-    const otherReady = !expectedOther || (otherTeamData?.team === expectedOther && Array.isArray(otherTeamData.entries));
+    const otherReady = !expectedOther || (otherTeamData?.team === expectedOther && otherTeamData.ready && Array.isArray(otherTeamData.entries));
     if (!ready || !otherReady) {
       const message = otherTeamData?.unavailable ? '다른 팀 현황을 불러올 수 없습니다.' : '팀 현황 동기화를 기다리는 중입니다.';
-      weeklySummary.textContent = otherTeamData?.unavailable ? '동기화 확인 필요' : '현황 동기화 중…';
+      const summary = otherTeamData?.unavailable ? '동기화 확인 필요' : '현황 동기화 중…';
+      if (weeklySummary.textContent !== summary) weeklySummary.textContent = summary;
       if (weeklyStatus.textContent !== message) weeklyStatus.textContent = message;
       pendingDate = undefined;
-      renderWeeklyTable(weekly, [], team, openWeeklyDrug);
+      activeWeeklyReport = undefined;
+      mountWeeklyTable();
       return;
     }
-    const groups = [{ team, entries }];
-    if (expectedOther) groups.push(otherTeamData);
-    const storageKey = 'expiry_desktop_weekly_' + groups.map(group => group.team).sort().join('_');
+    const otherEntries = expectedOther ? otherTeamData.entries : undefined;
+    const storageKey = 'expiry_desktop_weekly_' + (expectedOther ? 'Q1_Q2' : team);
     if (!weeklyHistory.has(storageKey)) weeklyHistory.set(storageKey, readLocal(storageKey) || {});
     const history = weeklyHistory.get(storageKey);
-    const previousIds = Array.isArray(history[schedule.previousDate]) ? new Set(history[schedule.previousDate]) : null;
-    const rows = weeklyRows(groups, schedule, previousIds);
-    const summary = schedule.date.replaceAll('-', '.') + ' 09:00 기준 · ' + rows.length.toLocaleString('ko-KR') + '개';
-    if (weeklySummary.textContent !== summary) weeklySummary.textContent = summary;
-    const message = rows.length ? '기준일로부터 6개월 이내 만료 예정 품목과 지난주 만료 품목입니다.' : '이번 주 알림 대상 품목이 없습니다.';
-    if (weeklyStatus.textContent !== message) weeklyStatus.textContent = message;
-    renderWeeklyTable(weekly, rows, team, openWeeklyDrug);
+    const previousIds = history[schedule.previousDate];
+    if (cachedWeeklyReport?.date !== schedule.date || cachedWeeklyReport.team !== team
+      || cachedWeeklyReport.entries !== entries || cachedWeeklyReport.otherEntries !== otherEntries) {
+      const groups = [{ team, entries }];
+      if (expectedOther) groups.push(otherTeamData);
+      const rows = weeklyRows(groups, schedule, Array.isArray(previousIds) ? new Set(previousIds) : null);
+      cachedWeeklyReport = { date: schedule.date, team, entries, otherEntries, rows };
+    }
+    const { rows } = cachedWeeklyReport;
+    if (activeWeeklyReport !== cachedWeeklyReport) {
+      activeWeeklyReport = cachedWeeklyReport;
+      weeklySummary.textContent = schedule.date.replaceAll('-', '.') + ' 09:00 기준 · ' + rows.length.toLocaleString('ko-KR') + '개';
+      const message = rows.length ? '기준일로부터 6개월 이내 만료 예정 품목과 지난주 만료 품목입니다.' : '이번 주 알림 대상 품목이 없습니다.';
+      if (weeklyStatus.textContent !== message) weeklyStatus.textContent = message;
+      mountWeeklyTable();
+    }
     if (!schedule.canCatchUp) return;
     if (!Object.hasOwn(history, schedule.date)) {
       const nextHistory = { [schedule.date]: rows.map(row => row.key) };
-      if (previousIds) nextHistory[schedule.previousDate] = [...previousIds];
+      if (Array.isArray(previousIds)) nextHistory[schedule.previousDate] = previousIds;
       weeklyHistory.set(storageKey, nextHistory);
       writeLocal(storageKey, nextHistory);
       if (rows.length) {
+        if (!weeklyDialog.open) {
+          weeklyWasOpen = weekly.open;
+          weeklyDialog.append(weekly);
+          weeklyDialog.showModal();
+        }
         weekly.open = true;
-        weeklyDialog.append(weekly);
-        if (!weeklyDialog.open) weeklyDialog.showModal();
+        mountWeeklyTable();
       }
     }
     if (notifiedDate === schedule.date || readLocal(WEEKLY_ALERT_KEY) === schedule.date) return;
@@ -446,42 +487,50 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
   }
 
   function render(entries, { team, today, filter = 'all', ready = true }) {
-    currentTeamData = { team, entries, ready };
-    teamTitle.textContent = team ? '현재 팀 · ' + teamLabel(team) : '';
-    todayLabel.dateTime = today || '';
-    todayLabel.textContent = today ? today.replaceAll('-', '.') + ' 기준' : '';
-    const totals = countStatuses(entries);
-    counts.forEach(button => {
-      const status = button.dataset.desktopFilter;
-      button.querySelector('strong').textContent = totals[status].toLocaleString('ko-KR');
-      button.setAttribute('aria-pressed', String(status === filter));
+    const previous = currentTeamData;
+    currentTeamData = { team, today, filter, entries, ready };
+    if (previous?.team !== team) teamTitle.textContent = team ? '현재 팀 · ' + teamLabel(team) : '';
+    if (previous?.today !== today) {
+      todayLabel.dateTime = today || '';
+      todayLabel.textContent = today ? today.replaceAll('-', '.') + ' 기준' : '';
+    }
+    // The caller reuses its normalized entries until the snapshot or Korea date changes.
+    if (previous?.entries !== entries) {
+      const firstDue = { danger: [], warn: [] };
+      const totals = countStatuses(entries, firstDue);
+      counts.forEach(button => {
+        const counter = button.querySelector('strong');
+        const value = totals[button.dataset.desktopFilter].toLocaleString('ko-KR');
+        if (counter.textContent !== value) counter.textContent = value;
+      });
+      queues.forEach(queue => renderQueue(queue, firstDue[queue.dataset.desktopQueue], onOpen));
+    }
+    if (previous?.filter !== filter) counts.forEach(button => {
+      const value = String(button.dataset.desktopFilter === filter);
+      if (button.getAttribute('aria-pressed') !== value) button.setAttribute('aria-pressed', value);
     });
-    queues.forEach(queue => renderQueue(queue, entries, queue.dataset.desktopQueue, onOpen));
     refreshWeekly();
   }
 
-  function renderTeamSummary(team, entries, { unavailable = false } = {}) {
-    otherTeam.hidden = !team;
-    otherTeamData = team ? { team, entries, unavailable } : null;
-    if (!team) {
-      otherTitle.textContent = '';
-      otherCounts.replaceChildren();
-      refreshWeekly();
-      return;
+  function renderTeamSummary(team, entries, { unavailable = false, ready = true } = {}) {
+    const previous = otherTeamData;
+    if (previous && previous.team === team && previous.entries === entries
+      && previous.unavailable === unavailable && previous.ready === ready) return;
+    otherTeamData = team ? { team, entries, unavailable, ready } : null;
+    if (previous?.team !== team) {
+      otherTeam.hidden = !team;
+      otherTitle.textContent = team ? '다른 팀 · ' + teamLabel(team) : '';
     }
-    otherTitle.textContent = '다른 팀 · ' + teamLabel(team);
-    if (!entries) {
-      otherCounts.textContent = unavailable ? '현황을 불러올 수 없습니다.' : '현황 동기화 중…';
-      refreshWeekly();
-      return;
+    const status = entries ? '' : unavailable ? '현황을 불러올 수 없습니다.' : '현황 동기화 중…';
+    if (otherStatus.textContent !== status) otherStatus.textContent = status;
+    otherCounts.hidden = !entries;
+    if (previous?.entries !== entries) {
+      const totals = entries && countStatuses(entries);
+      STATUS_NAMES.forEach((name, index) => {
+        const value = totals ? STATUS_LABELS[name] + ' ' + totals[name].toLocaleString('ko-KR') : '';
+        if (otherCountItems[index].textContent !== value) otherCountItems[index].textContent = value;
+      });
     }
-    const totals = countStatuses(entries);
-    otherCounts.replaceChildren(...STATUS_NAMES.map(status => {
-      const item = document.createElement('span');
-      item.className = 'desktop-tone-' + status;
-      item.textContent = STATUS_LABELS[status] + ' ' + totals[status].toLocaleString('ko-KR');
-      return item;
-    }));
     refreshWeekly();
   }
 
@@ -494,11 +543,14 @@ export function initDesktop({ onScan, setFilter, onOpen }) {
     scanStatus.textContent = '';
     scanStatus.dataset.kind = '';
     pendingDate = undefined;
+    weeklyWasOpen = false;
     if (weeklyDialog.open) weeklyDialog.close();
     weekly.open = false;
     weeklySummary.textContent = '현황 동기화 중…';
     weeklyStatus.textContent = '현황 동기화 중…';
-    renderWeeklyTable(weekly, [], '', openWeeklyDrug);
+    activeWeeklyReport = undefined;
+    cachedWeeklyReport = undefined;
+    mountWeeklyTable();
     render([], { team: '', today: '' });
     renderTeamSummary(null);
   }

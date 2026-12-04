@@ -72,8 +72,23 @@ try {
     $viewWinForms = Join-Path $distribution 'Microsoft.Web.WebView2.WinForms.dll'
     $manifest = Join-Path $PSScriptRoot 'ExpiryManager.manifest'
     $hostSource = Join-Path $PSScriptRoot 'ExpiryManager.cs'
-    & $compiler @compilerArgs /target:winexe "/out:$exe" "/win32manifest:$manifest" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/reference:$viewCore" "/reference:$viewWinForms" $policy $tones $hostSource
+    $localCatalog = Join-Path $PSScriptRoot 'LocalDrugCatalog.cs'
+    & $compiler @compilerArgs /target:winexe "/out:$exe" "/win32manifest:$manifest" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$viewCore" "/reference:$viewWinForms" $policy $tones $hostSource $localCatalog
     if ($LASTEXITCODE -ne 0) { throw "Windows app compilation failed with exit code $LASTEXITCODE." }
+
+    $catalogRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'catalog'
+    $shards = @(Get-ChildItem -LiteralPath $catalogRoot -File -Filter '*.json' | Where-Object { $_.Name -cmatch '\A[0-9]{7}\.json\z' } | Sort-Object Name)
+    if ($shards.Count -eq 0) { throw 'No drug catalog JSON shards found.' }
+    $catalogZip = Join-Path $distribution 'DrugCatalog.zip'
+    $catalog = [IO.Compression.ZipFile]::Open($catalogZip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($shard in $shards) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($catalog, $shard.FullName, $shard.Name, [IO.Compression.CompressionLevel]::Optimal)
+        }
+    }
+    finally {
+        $catalog.Dispose()
+    }
 
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ExpiryManager.exe.config') -Destination $distribution
     $readme = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'GettingStarted.txt'))

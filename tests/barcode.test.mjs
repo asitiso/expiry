@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseBarcode } from '../barcode.mjs';
+import { lookupProductName, parseBarcode } from '../barcode.mjs';
 
 const gtin = '08806578054917';
 const expected = { gtin, code: '8806578054917', expiry: '2028-06-04', lot: '000062', serial: 'EXAMPLE0001' };
@@ -29,4 +29,22 @@ test('rejects a bad check digit and excludes invalid or partial expiry dates', (
 test('ambiguous repeated attributes remain empty', () => {
   assert.equal(parseBarcode(`(01)${gtin}(17)280604(17)290604`).expiry, '');
   assert.equal(parseBarcode(`(01)${gtin}(10)A(10)B`).lot, '');
+});
+
+test('looks up Windows catalog hits locally and fetches a newer online shard only on a local miss', async () => {
+  const requests = [];
+  const known = '8807123000123';
+  const added = '8807123000130';
+  const fetchShard = async url => {
+    requests.push(url.search);
+    return url.search
+      ? Response.json({ [known]: '서버 표기', [added]: '신규 약품' })
+      : Response.json({ [known]: '내장 약품' }, { headers: { 'X-Expiry-Local-Catalog': '1' } });
+  };
+  assert.equal(await lookupProductName(known, fetchShard), '내장 약품');
+  assert.equal(await lookupProductName(known, fetchShard), '내장 약품');
+  assert.deepEqual(requests, ['']);
+  assert.equal(await lookupProductName(added, fetchShard), '신규 약품');
+  assert.equal(await lookupProductName(added, fetchShard), '신규 약품');
+  assert.deepEqual(requests, ['', '?source=web']);
 });
