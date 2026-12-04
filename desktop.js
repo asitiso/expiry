@@ -423,15 +423,18 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
   });
   weeklyDialog.querySelector('#desktop-weekly-close').addEventListener('click', () => weeklyDialog.close());
   weeklyDialog.addEventListener('close', () => {
-    weeklyLimit = REPORT_PAGE_SIZE;
-    weeklyScope.show();
-    mountWeeklyTable();
+    if (!weeklyDialog.open) mountWeeklyTable();
   });
-  function openWeekly() {
+  function openWeekly(scheduled = false) {
+    if (!weeklyDialog.open || scheduled) {
+      weeklyScope.show(scheduled ? 'all' : undefined);
+      weeklyLimit = REPORT_PAGE_SIZE;
+      weeklyScroll.scrollTop = 0;
+    }
     if (!weeklyDialog.open) weeklyDialog.showModal();
     mountWeeklyTable();
   }
-  weeklyButton.addEventListener('click', openWeekly);
+  weeklyButton.addEventListener('click', () => openWeekly());
   main.append(weeklyDialog);
   const openWeeklyDrug = onOpen && ((id, event) => {
     weeklyDialog.close();
@@ -594,9 +597,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
     if (Array.isArray(previousIds)) nextHistory[schedule.previousDate] = previousIds;
     weeklyHistory.set(storageKey, nextHistory);
     writeLocal(storageKey, nextHistory);
-    weeklyScope.show('all');
-    weeklyLimit = REPORT_PAGE_SIZE;
-    openWeekly();
+    openWeekly(true);
     POST({ type: 'expiry-show-weekly' });
     audio.play().catch(() => {});
   }
