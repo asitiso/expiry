@@ -32,8 +32,8 @@
   .login-section-title { font-size: 13px; font-weight: 500; color: var(--text2); margin-bottom: 12px; }
   .login-row { margin-bottom: 10px; }
   .login-row label { display: block; font-size: 12px; color: var(--text3); margin-bottom: 5px; }
-  .login-row input { width: 100%; padding: 9px 11px; border: 0.5px solid var(--border); border-radius: var(--radius); font-size: 14px; background: var(--bg); color: var(--text); font-family: inherit; }
-  .login-row input:focus { outline: none; border-color: var(--border2); }
+  .login-row input, .login-row select { width: 100%; padding: 9px 11px; border: 0.5px solid var(--border); border-radius: var(--radius); font-size: 14px; background: var(--bg); color: var(--text); font-family: inherit; }
+  .login-row input:focus, .login-row select:focus { outline: none; border-color: var(--border2); }
   .login-divider { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
   .login-divider hr { flex: 1; border: none; border-top: 0.5px solid var(--border); }
   .login-divider span { font-size: 12px; color: var(--text3); }
@@ -217,16 +217,25 @@
 <div id="login-screen" class="login-screen">
   <div class="login-logo"><i class="ti ti-pill"></i></div>
   <div class="login-title">유효기간 관리</div>
-  <div class="login-sub">센트럴온누리약국<br>팀 코드로 입장하거나 새 팀을 만드세요</div>
+  <div class="login-sub">센트럴온누리약국<br>팀을 선택하고 이름을 입력하세요</div>
 
   <div class="login-card">
     <div class="login-section-title"><i class="ti ti-door-enter" style="margin-right:4px;"></i>기존 팀 입장</div>
     <div class="login-row">
-      <label>팀 코드</label>
-      <input type="text" id="join-code" placeholder="예) ONNURI01" style="text-transform:uppercase;" maxlength="12">
+      <label for="join-code">팀 코드</label>
+      <select id="join-code">
+        <option value="" selected disabled>팀을 선택하세요</option>
+        <option value="Q1">조제약</option>
+        <option value="Q2">일반약</option>
+        <option value="custom">다른 팀 코드 입력</option>
+      </select>
+    </div>
+    <div class="login-row" id="join-custom-row" hidden>
+      <label for="join-custom-code">다른 팀 코드</label>
+      <input type="text" id="join-custom-code" placeholder="예) ONNURI01" style="text-transform:uppercase;" maxlength="12">
     </div>
     <div class="login-row">
-      <label>내 이름</label>
+      <label for="join-name">내 이름</label>
       <input type="text" id="join-name" placeholder="예) 김약사">
     </div>
     <button class="btn btn-primary" onclick="joinTeam()" style="margin-top:4px;"><i class="ti ti-door-enter"></i> 팀 입장</button>
@@ -244,7 +253,7 @@
     </div>
     <button class="btn" onclick="createTeam()" style="margin-top:4px;"><i class="ti ti-plus"></i> 새 팀 만들기</button>
 
-    <div class="login-error" id="login-error"></div>
+    <div class="login-error" id="login-error" aria-live="polite"></div>
   </div>
 </div>
 
@@ -578,11 +587,20 @@ window.saveSettings = debouncedSaveSettings;
 window.saveGeminiKey = debouncedSaveGeminiKey;
 
 // ─── 팀 입장/생성 ───
+document.getElementById('join-code').addEventListener('change', (event) => {
+  document.getElementById('join-custom-row').hidden = event.target.value !== 'custom';
+});
+
 async function joinTeam() {
-  const code = document.getElementById('join-code').value.trim().toUpperCase();
+  const selectedTeam = document.getElementById('join-code').value;
+  const code = selectedTeam === 'custom'
+    ? document.getElementById('join-custom-code').value.trim().toUpperCase()
+    : selectedTeam;
   const name = document.getElementById('join-name').value.trim();
   const errEl = document.getElementById('login-error');
-  if (!code || !name) { errEl.textContent = '팀 코드와 이름을 입력해주세요.'; return; }
+  if (!selectedTeam) { errEl.textContent = '팀을 선택해주세요.'; return; }
+  if (!code) { errEl.textContent = '팀 코드를 입력해주세요.'; return; }
+  if (!name) { errEl.textContent = '이름을 입력해주세요.'; return; }
   errEl.textContent = '';
   try {
     const teamRef = doc(db, 'teams', code);
