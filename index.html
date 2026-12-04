@@ -139,6 +139,7 @@
   .analyzing { display: none; text-align: center; padding: 10px; font-size: 13px; color: var(--text2); }
   .ocr-log { background: var(--bg2); border-radius: var(--radius); padding: 10px 12px; font-size: 13px; color: var(--text2); margin-bottom: 12px; display: none; }
   .ocr-log-item { padding: 2px 0; }
+  .ocr-log-item a { color: inherit; }
 
   /* 폼 */
   .form-card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; margin-bottom: 12px; }
@@ -344,17 +345,15 @@
         </div>
       </div>
       
-      <!-- API 인증 키 직접 설정 및 자동 저장 카드 -->
       <div class="settings-card">
-        <div class="settings-title">API 설정</div>
-        <div class="settings-row" style="flex-direction: column; align-items: stretch; gap: 8px; border-bottom: none; padding-bottom: 0;">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <div class="settings-label" style="font-size: 13px; font-weight: 500;">Gemini API Key</div>
-            <span style="font-size: 11px; color: var(--text3);">팀 전체 자동 공유</span>
-          </div>
-          <input type="password" id="inp-gemini-key" placeholder="API 키를 입력하면 팀 전체에 저장됩니다" oninput="saveGeminiKey()" style="text-align: left; width: 100%;">
-          <div id="settings-sync-msg" style="font-size: 11px; color: #3B6D11; min-height: 14px;"></div>
-        </div>
+        <div class="settings-title">사진 인식 API 설정</div>
+        <form id="gemini-key-form" class="settings-row" style="flex-direction: column; align-items: stretch; gap: 8px; border: 0; padding: 0;">
+          <label for="inp-gemini-key" class="settings-label">Gemini API 키</label>
+          <span id="gemini-key-scope" class="settings-sub">한 번 저장하면 팀의 모든 기기에서 사용합니다.</span>
+          <input type="password" id="inp-gemini-key" aria-describedby="gemini-key-scope" placeholder="복사한 키 붙여넣기" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+          <button type="submit" class="btn btn-primary" id="save-gemini-key">키 저장</button>
+          <div id="settings-sync-msg" class="settings-sub" role="status"></div>
+        </form>
       </div>
 
       <div class="settings-card">
@@ -411,7 +410,7 @@
 <!-- Firebase SDK -->
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, setDoc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, setDoc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCeyhQKKEnHXyGG0XpOoxP4Wp576eb8QFE",
@@ -423,6 +422,7 @@ const firebaseConfig = {
 };
 
 let geminiKey = '';
+const SHARED_OCR_TEAMS = ['Q1', 'Q2'];
 const OCR_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
 
 const app = initializeApp(firebaseConfig);
@@ -450,33 +450,50 @@ function loadLocal() {
   return null;
 }
 
-async function saveGeminiKey() {
-  const inputVal = document.getElementById('inp-gemini-key').value.trim();
-  geminiKey = inputVal;
-  if (!currentTeam) return;
+const geminiKeyInput = document.getElementById('inp-gemini-key');
+const geminiKeyStatus = document.getElementById('settings-sync-msg');
+const geminiKeySaveButton = document.getElementById('save-gemini-key');
+
+document.getElementById('gemini-key-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const team = currentTeam;
+  const key = geminiKeyInput.value.trim();
+  if (!team || geminiKeySaveButton.disabled) return;
+  if (!key) {
+    geminiKeyStatus.textContent = '복사한 Gemini API 키를 붙여넣어주세요.';
+    geminiKeyInput.focus();
+    return;
+  }
+
+  const teams = SHARED_OCR_TEAMS.includes(team) ? SHARED_OCR_TEAMS : [team];
+  geminiKeyInput.readOnly = true;
+  geminiKeySaveButton.disabled = true;
+  geminiKeyStatus.textContent = '저장 중…';
   try {
-    await setDoc(doc(db, 'teams', currentTeam), { geminiKey: inputVal }, { merge: true });
-    setSettingsSyncMsg('API 키 저장됨 (팀 전체 공유)');
-  } catch(e) { setSettingsSyncMsg('저장 실패: ' + e.message); }
+    const batch = writeBatch(db);
+    for (const code of teams) batch.set(doc(db, 'teams', code), { geminiKey: key }, { merge: true });
+    await batch.commit();
+    if (currentTeam !== team) return;
+    geminiKey = key;
+    geminiKeyInput.value = '';
+    geminiKeyStatus.textContent = '키를 저장했습니다. 다른 기기에서도 바로 사용할 수 있습니다.';
+  } catch {
+    if (currentTeam === team) geminiKeyStatus.textContent = '키를 저장하지 못했습니다. 연결을 확인하고 다시 시도해주세요.';
+  } finally {
+    geminiKeyInput.readOnly = false;
+    geminiKeySaveButton.disabled = false;
+  }
+});
+
+function openGeminiSettings() {
+  if (!currentTeam) return;
+  switchTab('settings');
+  geminiKeyInput.focus();
 }
 
-function setSettingsSyncMsg(msg) {
-  const el = document.getElementById('settings-sync-msg');
-  if (!el) return;
-  el.textContent = msg;
-  clearTimeout(window._settingsSyncTimer);
-  window._settingsSyncTimer = setTimeout(() => { el.textContent = ''; }, 2500);
-}
-
-function debounce(fn, wait) {
-  let t = null;
-  return function(...args) {
-    clearTimeout(t);
-    t = setTimeout(() => fn.apply(this, args), wait);
-  };
-}
-const debouncedSaveGeminiKey = debounce(saveGeminiKey, 500);
-window.saveGeminiKey = debouncedSaveGeminiKey;
+window.addEventListener('hashchange', () => {
+  if (window.location.hash === '#api-settings') openGeminiSettings();
+});
 
 // ─── 팀 입장/생성 ───
 document.getElementById('join-code').addEventListener('change', (event) => {
@@ -528,8 +545,12 @@ function enterApp() {
   document.getElementById('header-user').textContent = currentUser;
   document.getElementById('info-team-code').textContent = currentTeam;
   document.getElementById('info-user').textContent = currentUser;
+  document.getElementById('gemini-key-scope').textContent = SHARED_OCR_TEAMS.includes(currentTeam)
+    ? '한 번 저장하면 조제약·일반약의 모든 기기에서 사용합니다.'
+    : '한 번 저장하면 이 팀의 모든 기기에서 사용합니다.';
   startListen();
   scheduleExpiryRefresh();
+  if (window.location.hash === '#api-settings') openGeminiSettings();
 }
 
 function logout() {
@@ -538,7 +559,8 @@ function logout() {
   try { localStorage.removeItem('pharmacy_session'); } catch(e) {}
   currentTeam = null; currentUser = null; drugs = [];
   geminiKey = '';
-  document.getElementById('inp-gemini-key').value = '';
+  geminiKeyInput.value = '';
+  geminiKeyStatus.textContent = '';
   dismissedExpiryNotice = '';
   clearTimeout(expiryRefreshTimer);
   resetAddForm();
@@ -565,7 +587,6 @@ function startListen() {
   unsubscribeTeamDoc = onSnapshot(doc(db, 'teams', currentTeam), (snap) => {
     const key = snap.data()?.geminiKey;
     geminiKey = typeof key === 'string' ? key.trim() : '';
-    document.getElementById('inp-gemini-key').value = geminiKey;
   });
 }
 
@@ -869,9 +890,18 @@ function readPhoto(file) {
   });
 }
 
-function setOcrResult(mode, message) {
+function setOcrResult(mode, message, showKeySettings = false) {
   const result = document.getElementById('ocr-result-' + mode);
   result.textContent = message;
+  if (showKeySettings) {
+    const link = document.createElement('a');
+    link.href = '#api-settings';
+    link.textContent = 'API 키 설정 열기';
+    link.addEventListener('click', () => {
+      if (window.location.hash === '#api-settings') openGeminiSettings();
+    });
+    result.append(' ', link);
+  }
   result.hidden = !message;
   const log = document.getElementById('ocr-log');
   log.style.display = log.querySelector('.ocr-log-item:not([hidden])') ? 'block' : 'none';
@@ -991,7 +1021,7 @@ async function recognizePhoto(file, mode) {
     const message = error instanceof TypeError || error instanceof SyntaxError
       ? '인식 결과를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.'
       : error.message;
-    setOcrResult(mode, ocrLabels[mode] + ' · ' + message);
+    setOcrResult(mode, ocrLabels[mode] + ' · ' + message, message === keyError);
   } finally {
     clearTimeout(timeout);
     if (ocrRequests.get(mode) === request) {
