@@ -359,16 +359,16 @@
         </form>
       </div>
 
-      <div class="settings-card">
-        <div class="settings-title">알림 기준</div>
+      <div class="settings-card" id="team-threshold-summary">
+        <div class="settings-title">팀 유효기간 기준</div>
         <div class="settings-row">
-          <div><div class="settings-label">긴급</div><div class="settings-sub">유효기간이 7일 이내인 약품</div></div>
+          <div><div class="settings-label">긴급</div><div class="settings-sub" id="threshold-summary-danger"></div></div>
         </div>
         <div class="settings-row">
-          <div><div class="settings-label">주의</div><div class="settings-sub">유효기간이 8일 이상 한 달 이내인 약품</div></div>
+          <div><div class="settings-label">주의</div><div class="settings-sub" id="threshold-summary-warn"></div></div>
         </div>
         <div class="settings-row">
-          <div><div class="settings-label">양호</div><div class="settings-sub">유효기간이 한 달 초과 6개월 이내인 약품</div></div>
+          <div><div class="settings-label">양호</div><div class="settings-sub" id="threshold-summary-ok"></div></div>
         </div>
       </div>
       <div class="settings-card">
@@ -435,6 +435,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, setDoc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { lookupProductName, parseBarcode } from './barcode.mjs';
+import { DEFAULT_EXPIRY_THRESHOLDS, readExpiryThresholds, expiryLimits, classifyExpiry, installExpiryThresholdSettings } from './expiry-thresholds.mjs';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCeyhQKKEnHXyGG0XpOoxP4Wp576eb8QFE",
@@ -460,9 +461,11 @@ let currentUser = null;
 let unsubscribe = null;
 let unsubscribeTeamDoc = null;
 let unsubscribeOtherTeam = null;
+let unsubscribeOtherTeamDoc = null;
 let otherTeam = '';
 let otherDrugs = null;
 let currentReady = false;
+let currentLoaded = false;
 let otherReady = false;
 let otherUnavailable = false;
 let drugs = [];
@@ -472,6 +475,8 @@ let dismissedExpiryNotice = '';
 let editingId = null;
 let scannedGtin = '';
 let desktop = null;
+let thresholdSettings = null;
+const thresholdsByTeam = new Map();
 const desktopPageSize = 120;
 let desktopVisibleRows = desktopPageSize;
 
@@ -481,8 +486,9 @@ function saveLocal() {
 }
 function loadLocal() {
   try {
-    const s = localStorage.getItem('pharmacy_session');
-    if (s) { const p = JSON.parse(s); return p; }
+    const session = JSON.parse(localStorage.getItem('pharmacy_session'));
+    if (typeof session?.team === 'string' && session.team.trim() && !session.team.includes('/')
+      && typeof session.user === 'string' && session.user.trim()) return session;
   } catch(e) {}
   return null;
 }
@@ -582,6 +588,10 @@ function enterApp() {
   document.getElementById('header-user').textContent = currentUser;
   document.getElementById('info-team-code').textContent = currentTeam;
   document.getElementById('info-user').textContent = currentUser;
+  const knownTeam = SHARED_OCR_TEAMS.includes(currentTeam);
+  desktop?.setTeams(currentTeam, knownTeam);
+  thresholdSettings?.setTeams(knownTeam ? SHARED_OCR_TEAMS : [currentTeam]);
+  showThresholdSummary(currentTeam);
   document.getElementById('gemini-key-scope').textContent = SHARED_OCR_TEAMS.includes(currentTeam)
     ? '한 번 저장하면 조제약·일반약의 모든 기기에서 사용합니다.'
     : '한 번 저장하면 이 팀의 모든 기기에서 사용합니다.';
@@ -594,10 +604,13 @@ function logout() {
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   if (unsubscribeTeamDoc) { unsubscribeTeamDoc(); unsubscribeTeamDoc = null; }
   if (unsubscribeOtherTeam) { unsubscribeOtherTeam(); unsubscribeOtherTeam = null; }
+  if (unsubscribeOtherTeamDoc) { unsubscribeOtherTeamDoc(); unsubscribeOtherTeamDoc = null; }
   otherTeam = ''; otherDrugs = null;
-  currentReady = false; otherReady = false; otherUnavailable = false;
+  currentReady = false; currentLoaded = false; otherReady = false; otherUnavailable = false;
   desktopVisibleRows = desktopPageSize;
   desktop?.reset();
+  thresholdsByTeam.clear();
+  thresholdSettings?.setTeams([]);
   try { localStorage.removeItem('pharmacy_session'); } catch(e) {}
   currentTeam = null; currentUser = null; drugs = [];
   geminiKey = '';
@@ -618,12 +631,14 @@ function startListen() {
   if (unsubscribe) unsubscribe();
   setSyncState('syncing');
   currentReady = false;
+  currentLoaded = false;
   const q = query(collection(db, 'teams', currentTeam, 'drugs'), orderBy('exp', 'asc'));
   let currentSnapshotRecords = null;
   const receive = snap => {
     currentReady = !desktop || (!snap.metadata?.fromCache && !snap.metadata?.hasPendingWrites);
     currentSnapshotRecords = snapshotRecords(snap, currentSnapshotRecords);
     drugs = currentSnapshotRecords;
+    currentLoaded = true;
     renderList();
     setSyncState(currentReady ? 'online' : 'cached');
   };
@@ -632,31 +647,39 @@ function startListen() {
 
   // 팀에서 설정한 인식 키를 실시간 동기화합니다.
   if (unsubscribeTeamDoc) unsubscribeTeamDoc();
-  unsubscribeTeamDoc = onSnapshot(doc(db, 'teams', currentTeam), (snap) => {
-    const key = snap.data()?.geminiKey;
+  const activeTeam = currentTeam;
+  unsubscribeTeamDoc = onSnapshot(doc(db, 'teams', activeTeam), (snap) => {
+    if (currentTeam !== activeTeam) return;
+    const data = snap.data();
+    const key = data?.geminiKey;
     geminiKey = typeof key === 'string' ? key.trim() : '';
+    syncExpiryThresholds(activeTeam, data?.expiryThresholds);
   });
 
   if (unsubscribeOtherTeam) { unsubscribeOtherTeam(); unsubscribeOtherTeam = null; }
+  if (unsubscribeOtherTeamDoc) { unsubscribeOtherTeamDoc(); unsubscribeOtherTeamDoc = null; }
   otherTeam = desktop && SHARED_OCR_TEAMS.includes(currentTeam) ? SHARED_OCR_TEAMS.find(team => team !== currentTeam) : '';
   otherDrugs = null;
   otherReady = false;
   otherUnavailable = false;
-  renderOtherTeam(getKoreanToday());
+  renderList();
   if (otherTeam) {
     const team = otherTeam;
+    unsubscribeOtherTeamDoc = onSnapshot(doc(db, 'teams', team), snapshot => {
+      if (otherTeam === team) syncExpiryThresholds(team, snapshot.data()?.expiryThresholds);
+    });
     const otherQuery = query(collection(db, 'teams', team, 'drugs'), orderBy('exp', 'asc'));
     unsubscribeOtherTeam = onSnapshot(otherQuery, { includeMetadataChanges: true }, snapshot => {
       if (otherTeam !== team) return;
       otherUnavailable = false;
       otherReady = !snapshot.metadata?.fromCache && !snapshot.metadata?.hasPendingWrites;
       otherDrugs = snapshotRecords(snapshot, otherDrugs);
-      renderOtherTeam(getKoreanToday());
+      renderList();
     }, () => {
       if (otherTeam !== team) return;
       otherReady = false;
       otherUnavailable = true;
-      renderOtherTeam(getKoreanToday());
+      renderList();
     });
   }
 }
@@ -689,20 +712,30 @@ function getKoreanToday() {
   return today;
 }
 
-function getDaysUntilMonthLimit(today, months) {
-  const limit = new Date(today);
-  limit.setUTCMonth(today.getUTCMonth() + months + 1, 0);
-  limit.setUTCDate(Math.min(today.getUTCDate(), limit.getUTCDate()));
-  return (limit - today) / DAY_MS;
+const unitLabels = { days: '일', weeks: '주', months: '개월' };
+function formatThreshold({ amount, unit }) {
+  return amount + unitLabels[unit];
 }
 
-function getStatus(days, warningLimit, goodLimit) {
-  if (!Number.isFinite(days)) return 'unknown';
-  if (days < 0) return 'expired';
-  if (days <= 7) return 'danger';
-  if (days <= warningLimit) return 'warn';
-  if (days <= goodLimit) return 'ok';
-  return 'later';
+function teamThresholdsFor(team) {
+  return thresholdsByTeam.get(team) ?? DEFAULT_EXPIRY_THRESHOLDS;
+}
+
+function showThresholdSummary(team) {
+  const settings = teamThresholdsFor(team);
+  const [danger, warn, ok] = [settings.danger, settings.warn, settings.ok].map(formatThreshold);
+  document.getElementById('threshold-summary-danger').textContent = danger + ' 이내';
+  document.getElementById('threshold-summary-warn').textContent = danger + ' 초과 · ' + warn + ' 이내';
+  document.getElementById('threshold-summary-ok').textContent = warn + ' 초과 · ' + ok + ' 이내';
+}
+
+function syncExpiryThresholds(team, value) {
+  const settings = readExpiryThresholds(value);
+  thresholdSettings?.setValue(team, settings);
+  if (JSON.stringify(teamThresholdsFor(team)) === JSON.stringify(settings)) return;
+  thresholdsByTeam.set(team, settings);
+  if (team === currentTeam) showThresholdSummary(team);
+  renderList();
 }
 
 function scheduleExpiryRefresh() {
@@ -735,6 +768,7 @@ const moreDrugs = document.getElementById('desktop-more-drugs');
 const expiryEntriesCache = new WeakMap();
 let lastStatsEntries;
 let lastListRender;
+let sortedList;
 moreDrugs.addEventListener('click', () => {
   desktopVisibleRows += desktopPageSize;
   renderList();
@@ -766,55 +800,59 @@ function updateStats(entries, today) {
   }
 }
 
-function getExpiryEntries(records, today) {
+function getExpiryEntries(records, today, team) {
   const time = today.getTime();
+  const settings = teamThresholdsFor(team);
   const cached = expiryEntriesCache.get(records);
-  if (cached?.time === time) return cached.entries;
-  const warningLimit = getDaysUntilMonthLimit(today, 1);
-  const goodLimit = getDaysUntilMonthLimit(today, 6);
+  if (cached?.time === time && cached.team === team && cached.settings === settings) return cached.entries;
+  const limits = expiryLimits(today, settings);
   const entries = records.map(drug => {
     const expiry = parseExpiryDate(drug.exp);
     const days = expiry ? (expiry - today) / DAY_MS : Infinity;
-    return { drug, days, status: getStatus(days, warningLimit, goodLimit) };
+    return { drug, team, days, status: classifyExpiry(days, limits) };
   });
-  expiryEntriesCache.set(records, { time, entries });
+  expiryEntriesCache.set(records, { time, team, settings, entries });
   return entries;
-}
-
-function renderOtherTeam(today) {
-  if (otherTeam) desktop?.renderTeamSummary?.(otherTeam, otherDrugs ? getExpiryEntries(otherDrugs, today) : null, { unavailable: otherUnavailable, ready: otherReady });
 }
 
 function renderList() {
   const today = getKoreanToday();
-  const entries = getExpiryEntries(drugs, today);
-  updateStats(entries, today);
+  let entries = getExpiryEntries(drugs, today, currentTeam);
   if (desktop && currentTeam) {
-    desktop.render(entries, { team: currentTeam, today: today.toISOString().slice(0, 10), filter: currentFilter, ready: currentReady });
-    renderOtherTeam(today);
+    entries = desktop.render(entries, {
+      team: currentTeam, today: today.toISOString().slice(0, 10), filter: currentFilter,
+      ready: currentReady, loaded: currentLoaded,
+      otherTeam, otherEntries: otherDrugs ? getExpiryEntries(otherDrugs, today, otherTeam) : null,
+      otherUnavailable, otherReady, teamThresholds: teamThresholdsFor(currentTeam),
+      otherThresholds: otherTeam ? teamThresholdsFor(otherTeam) : null
+    });
+  } else {
+    updateStats(entries, today);
   }
   const limit = desktop ? desktopVisibleRows : Infinity;
   if (lastListRender?.entries === entries && lastListRender.filter === currentFilter && lastListRender.limit === limit) return;
   lastListRender = { entries, filter: currentFilter, limit };
   const container = document.getElementById('drug-list');
-  const filtered = entries.filter(({ status }) => currentFilter === 'all' || status === currentFilter);
-  // pinned(먼저) 항목을 최상단으로, 그 다음은 유효기간 임박순
-  filtered.sort((a,b) => {
-    const ap = a.drug.pinned ? 1 : 0, bp = b.drug.pinned ? 1 : 0;
-    if (ap !== bp) return bp - ap;
-    return a.days - b.days;
-  });
+  if (sortedList?.entries !== entries || sortedList.filter !== currentFilter) {
+    const rows = entries.filter(({ status }) => currentFilter === 'all' || status === currentFilter);
+    // pinned(먼저) 항목을 최상단으로, 그 다음은 유효기간 임박순
+    rows.sort((a,b) => Number(Boolean(b.drug.pinned)) - Number(Boolean(a.drug.pinned)) || a.days - b.days);
+    sortedList = { entries, filter: currentFilter, rows };
+  }
+  const filtered = sortedList.rows;
   moreDrugs.hidden = filtered.length <= limit;
   if (!moreDrugs.hidden) moreDrugs.textContent = `목록 더 보기 · ${limit.toLocaleString('ko-KR')}/${filtered.length.toLocaleString('ko-KR')}개`;
   if (filtered.length === 0) {
-    const msg = drugs.length === 0
+    const msg = entries.length === 0
       ? '<p>등록된 약품이 없습니다<br><span style="font-size:12px">추가 탭에서 약품을 등록하세요</span></p>'
       : '<p>해당 항목이 없습니다</p>';
     container.innerHTML = '<div class="empty"><i class="ti ti-package-off"></i>' + msg + '</div>';
     return;
   }
-  container.innerHTML = filtered.slice(0, limit).map(({ drug, days, status: st }) => {
-    const badgeText = { danger: '긴급', warn: '주의', ok: '양호', expired: '만료', later: '6개월 초과', unknown: '확인 필요' }[st];
+  container.innerHTML = filtered.slice(0, limit).map(({ drug, team, days, status: st }) => {
+    const canEdit = team === currentTeam;
+    const teamName = desktop ? desktop.teamName(team) : '';
+    const badgeText = { danger: '긴급', warn: '주의', ok: '양호', expired: '만료', later: '양호 기간 초과', unknown: '확인 필요' }[st];
     const daysText = st === 'unknown' ? '날짜 확인 필요' : days < 0 ? '만료됨' : days === 0 ? '오늘 만료' : days + '일 남음';
     const daysColorClass = { danger: 'v-danger', warn: 'v-warn', ok: 'v-ok', expired: 'v-danger' }[st] || '';
     const subParts = [];
@@ -830,13 +868,12 @@ function renderList() {
         '<div class="drug-header">',
           '<div class="drug-name">' + esc(drug.name) + '</div>',
           '<div class="drug-controls">',
-            '<div class="pin-toggle' + (isPinned ? ' active' : '') + '" onclick="togglePin(\'' + drug.id + '\',' + (!isPinned) + ',event)">',
-              '<span class="pin-toggle-label">먼저</span>',
-              '<span class="pin-switch"></span>',
-            '</div>',
+            teamName ? '<span class="desktop-drug-team">' + esc(teamName) + '</span>' : '',
+            canEdit ? '<div class="pin-toggle' + (isPinned ? ' active' : '') + '" onclick="togglePin(\'' + drug.id + '\',' + (!isPinned) + ',event)">'
+              + '<span class="pin-toggle-label">먼저</span><span class="pin-switch"></span></div>' : '',
             '<span class="badge badge-' + st + '">' + badgeText + '</span>',
-            '<button class="icon-btn" onclick="openEditModal(\'' + drug.id + '\',event)"><i class="ti ti-pencil"></i></button>',
-            '<button class="icon-btn del" onclick="deleteDrug(\'' + drug.id + '\',event)"><i class="ti ti-x"></i></button>',
+            canEdit ? '<button class="icon-btn" onclick="openEditModal(\'' + drug.id + '\',event)"><i class="ti ti-pencil"></i></button>' : '',
+            canEdit ? '<button class="icon-btn del" onclick="deleteDrug(\'' + drug.id + '\',event)"><i class="ti ti-x"></i></button>' : '',
           '</div>',
         '</div>',
         '<div class="drug-subrow">' + subrow + '</div>',
@@ -1429,11 +1466,25 @@ if (desktopMode) {
     desktop = initDesktop({
       onScan: scanBarcodeText,
       onOpen: openEditModal,
+      formatThreshold,
+      onTeamFilter: () => {
+        desktopVisibleRows = desktopPageSize;
+        renderList();
+      },
       setFilter: status => {
         switchTab('list');
         setFilter(status, document.querySelector('[data-expiry-filter="' + status + '"]'));
       }
     });
+    thresholdSettings = installExpiryThresholdSettings(document.getElementById('tab-settings'), {
+      onSave: async (team, expiryThresholds) => {
+        if (!currentTeam || (currentTeam !== team && ![currentTeam, team].every(code => SHARED_OCR_TEAMS.includes(code)))) {
+          throw new Error('팀을 확인해 주세요.');
+        }
+        await updateDoc(doc(db, 'teams', team), { expiryThresholds });
+      }
+    });
+    document.getElementById('team-threshold-summary').hidden = true;
     document.getElementById('capture-actions').hidden = true;
   } catch (error) {
     console.error('윈도우 대시보드를 열 수 없습니다.', error);
@@ -1441,7 +1492,7 @@ if (desktopMode) {
 }
 
 const session = loadLocal();
-if (session && session.team && session.user) {
+if (session) {
   currentTeam = session.team; currentUser = session.user;
   enterApp();
 }

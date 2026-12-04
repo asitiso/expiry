@@ -5,6 +5,8 @@ using System.Globalization;
 using System.IO;
 using System.Media;
 using System.Reflection;
+using System.Security.Principal;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -16,13 +18,83 @@ using Microsoft.Web.WebView2.WinForms;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] arguments)
     {
+        bool launchInTray = Array.IndexOf(arguments, DesktopStartup.Argument) >= 0;
+        string instanceId;
+        using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+        {
+            instanceId = @"Local\ExpiryManager-" + identity.User.Value;
+        }
+        using (var activate = new EventWaitHandle(false, EventResetMode.AutoReset, instanceId + "-Show"))
+        using (var instance = new Mutex(false, instanceId))
+        {
+            bool ownsMutex;
+            try
+            {
+                ownsMutex = instance.WaitOne(0);
+            }
+            catch (AbandonedMutexException)
+            {
+                ownsMutex = true;
+            }
+            if (!ownsMutex)
+            {
+                if (!launchInTray)
+                {
+                    activate.Set();
+                }
+                return;
+            }
+            try
+            {
+                RunWindow(launchInTray, activate);
+            }
+            finally
+            {
+                instance.ReleaseMutex();
+            }
+        }
+    }
+
+    private static void RunWindow(bool launchInTray, EventWaitHandle activate)
+    {
+        var startup = new DesktopStartup(Application.ExecutablePath);
+        if (!launchInTray)
+        {
+            try
+            {
+                startup.Initialize();
+            }
+            catch (Exception error)
+            {
+                Debug.WriteLine(error);
+            }
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using (var window = new ExpiryWindow())
+        using (var window = new ExpiryWindow(startup))
+        using (var context = new ApplicationContext())
         {
-            Application.Run(window);
+            window.FormClosed += (sender, args) => context.ExitThread();
+            if (launchInTray)
+            {
+                window.StartInTray();
+            }
+            else
+            {
+                window.Show();
+            }
+            RegisteredWaitHandle registration = ThreadPool.RegisterWaitForSingleObject(activate,
+                (state, timedOut) => window.RequestActivation(), null, Timeout.Infinite, false);
+            try
+            {
+                Application.Run(context);
+            }
+            finally
+            {
+                registration.Unregister(null);
+            }
         }
     }
 }
@@ -39,12 +111,19 @@ internal sealed class ExpiryWindow : Form
     private readonly NotifyIcon trayIcon;
     private readonly SoundPlayer player = new SoundPlayer();
     private readonly LocalDrugCatalog localCatalog = new LocalDrugCatalog();
+    private readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 30000 };
+    private readonly DesktopStartup startup;
     private MemoryStream tone;
     private ulong? navigationId;
     private FormWindowState restoreState = FormWindowState.Normal;
+    private bool dashboardOpened;
+    private bool dashboardOpening;
+    private bool dashboardLoadedOnce;
+    private bool retryInitialDashboard;
 
-    internal ExpiryWindow()
+    internal ExpiryWindow(DesktopStartup startup)
     {
+        this.startup = startup;
         Text = "약국 유효기간 관리";
         Size = new Size(1320, 900);
         MinimumSize = new Size(720, 540);
@@ -82,15 +161,53 @@ internal sealed class ExpiryWindow : Form
         Controls.Add(webView);
         Controls.Add(statusPanel);
 
-        Shown += OpenDashboard;
+        Shown += StartDashboard;
         retry.Click += OpenDashboard;
         runtimeLink.LinkClicked += OpenRuntimeDownload;
+        clock.Tick += OnClockTick;
         ShowStatus("유효기간 관리 화면을 여는 중입니다…");
+    }
+
+    internal void StartInTray()
+    {
+        CreateHandle();
+        BeginInvoke(new EventHandler(StartDashboard), this, EventArgs.Empty);
+    }
+
+    internal void RequestActivation()
+    {
+        try
+        {
+            BeginInvoke(new Action(RestoreWindow));
+        }
+        catch (InvalidOperationException error)
+        {
+            Debug.WriteLine(error);
+        }
+    }
+
+    private void StartDashboard(object sender, EventArgs args)
+    {
+        if (!dashboardOpened)
+        {
+            dashboardOpened = true;
+            OpenDashboard(sender, args);
+        }
     }
 
     private async void OpenDashboard(object sender, EventArgs args)
     {
-        ShowStatus("유효기간 관리 화면을 여는 중입니다…");
+        if (dashboardOpening)
+        {
+            return;
+        }
+        dashboardOpening = true;
+        clock.Stop();
+        if (!retryInitialDashboard)
+        {
+            ShowStatus("유효기간 관리 화면을 여는 중입니다…");
+        }
+        retryInitialDashboard = false;
         try
         {
             if (webView.CoreWebView2 == null)
@@ -114,6 +231,7 @@ internal sealed class ExpiryWindow : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
+            dashboardOpening = false;
             if (!IsDisposed)
             {
                 ShowStatus("Microsoft Edge WebView2 Runtime을 설치한 다음 다시 시도해 주세요.", true, true);
@@ -121,6 +239,7 @@ internal sealed class ExpiryWindow : Form
         }
         catch (Exception error)
         {
+            dashboardOpening = false;
             Debug.WriteLine(error);
             if (!IsDisposed)
             {
@@ -138,7 +257,7 @@ internal sealed class ExpiryWindow : Form
         core.FrameNavigationStarting += (sender, args) => args.Cancel = !HostPolicy.AllowsDocument(args.Uri);
         core.NewWindowRequested += (sender, args) => args.Handled = true;
         core.NavigationCompleted += DashboardLoaded;
-        core.WebMessageReceived += ReceiveAlert;
+        core.WebMessageReceived += ReceiveMessage;
         core.AddWebResourceRequestedFilter(HostPolicy.CatalogUrlFilter, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.Document);
         core.WebResourceRequested += ServeCatalog;
     }
@@ -167,6 +286,9 @@ internal sealed class ExpiryWindow : Form
     {
         if (HostPolicy.AllowsDocument(args.Uri))
         {
+            dashboardOpening = true;
+            retryInitialDashboard = false;
+            clock.Stop();
             navigationId = args.NavigationId;
             return;
         }
@@ -174,6 +296,7 @@ internal sealed class ExpiryWindow : Form
         if (args.IsRedirected && args.NavigationId == navigationId)
         {
             navigationId = null;
+            dashboardOpening = false;
             ShowStatus("유효기간 관리 화면의 주소가 변경되었습니다. 잠시 후 다시 시도해 주세요.", true);
         }
     }
@@ -185,31 +308,111 @@ internal sealed class ExpiryWindow : Form
             return;
         }
         navigationId = null;
+        dashboardOpening = false;
         var core = (CoreWebView2)sender;
         if (args.IsSuccess && args.HttpStatusCode < 400 && HostPolicy.AllowsDocument(core.Source))
         {
+            dashboardLoadedOnce = true;
             statusPanel.Visible = false;
             webView.Visible = true;
-            webView.Focus();
+            if (Visible)
+            {
+                webView.Focus();
+            }
+            clock.Start();
         }
         else
         {
             ShowStatus("유효기간 관리 화면을 열 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.", true);
+            if (!dashboardLoadedOnce)
+            {
+                retryInitialDashboard = true;
+                clock.Start();
+            }
         }
     }
 
-    private void ReceiveAlert(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+    private void OnClockTick(object sender, EventArgs args)
+    {
+        if (retryInitialDashboard)
+        {
+            OpenDashboard(sender, args);
+            return;
+        }
+        CoreWebView2 core = webView.CoreWebView2;
+        if (core != null && HostPolicy.AllowsDocument(core.Source))
+        {
+            core.PostWebMessageAsJson("{\"type\":\"expiry-clock\"}");
+        }
+    }
+
+    private void ReceiveMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
         var core = (CoreWebView2)sender;
-        string sound;
-        double volume;
-        if (!HostPolicy.AllowsDocument(core.Source)
-            || !HostPolicy.TryReadAlert(args.Source, args.WebMessageAsJson, out sound, out volume)
-            || volume == 0)
+        if (!HostPolicy.AllowsDocument(core.Source))
         {
             return;
         }
+        HostMessage message = HostPolicy.ReadMessage(args.Source, args.WebMessageAsJson);
+        if (message == null)
+        {
+            return;
+        }
+        switch (message.Kind)
+        {
+            case HostMessageKind.Alert:
+                if (message.Volume > 0)
+                {
+                    PlayAlert(message);
+                }
+                break;
+            case HostMessageKind.StartupGet:
+                SendStartupState(core, null);
+                break;
+            case HostMessageKind.StartupSet:
+                SendStartupState(core, message.Enabled);
+                break;
+            case HostMessageKind.ShowWeekly:
+                RestoreWindow();
+                if (!ContainsFocus)
+                {
+                    trayIcon.ShowBalloonTip(5000, Text, "목요일 유효기간 알림이 있습니다.", ToolTipIcon.Info);
+                }
+                break;
+        }
+    }
 
+    private void SendStartupState(CoreWebView2 core, bool? requested)
+    {
+        bool failed = false;
+        bool enabled = false;
+        if (requested.HasValue)
+        {
+            try
+            {
+                startup.SetEnabled(requested.Value);
+            }
+            catch (Exception error)
+            {
+                failed = true;
+                Debug.WriteLine(error);
+            }
+        }
+        try
+        {
+            enabled = startup.IsEnabled();
+        }
+        catch (Exception error)
+        {
+            failed = true;
+            Debug.WriteLine(error);
+        }
+        core.PostWebMessageAsJson("{\"type\":\"expiry-startup\",\"enabled\":" + (enabled ? "true" : "false")
+            + (failed ? ",\"error\":true}" : "}"));
+    }
+
+    private void PlayAlert(HostMessage message)
+    {
         try
         {
             player.Stop();
@@ -217,7 +420,7 @@ internal sealed class ExpiryWindow : Form
             {
                 tone.Dispose();
             }
-            tone = new MemoryStream(AlertTones.CreateWave(sound, volume));
+            tone = new MemoryStream(AlertTones.CreateWave(message.Sound, message.Volume, message.Repeat));
             player.Stream = tone;
             player.Play();
         }
@@ -272,6 +475,7 @@ internal sealed class ExpiryWindow : Form
             trayMenu.Dispose();
             player.Dispose();
             localCatalog.Dispose();
+            clock.Dispose();
             if (tone != null)
             {
                 tone.Dispose();

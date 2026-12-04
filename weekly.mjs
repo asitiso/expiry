@@ -2,6 +2,7 @@ const DAY_MS = 86_400_000;
 const THURSDAY = 4;
 const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000;
 const REPORT_HOUR_MS = 9 * 60 * 60 * 1000;
+const ALERT_SPACING_MS = 2 * 60 * 60 * 1000;
 
 function isoDate(time) {
   return new Date(time).toISOString().slice(0, 10);
@@ -22,6 +23,18 @@ export function weeklySchedule(now = Date.now()) {
     nextAt: due + 7 * DAY_MS,
     canCatchUp: now < koreaDue + (4 * DAY_MS - REPORT_HOUR_MS) - KOREA_OFFSET_MS
   };
+}
+
+export function weeklyAlert(now, schedule, dailyCount, delivery) {
+  const lastSlot = delivery === schedule.date ? 0 : delivery?.date === schedule.date ? delivery.slot : -1;
+  if (!schedule.canCatchUp) return { slot: null, nextAt: schedule.nextAt };
+  if (now >= schedule.dueAt + DAY_MS - REPORT_HOUR_MS) {
+    return { slot: lastSlot < 0 ? 0 : null, nextAt: schedule.nextAt };
+  }
+
+  const dueSlot = Math.min(dailyCount - 1, Math.floor((now - schedule.dueAt) / ALERT_SPACING_MS));
+  const nextAt = dueSlot + 1 < dailyCount ? schedule.dueAt + (dueSlot + 1) * ALERT_SPACING_MS : schedule.nextAt;
+  return { slot: dueSlot > lastSlot ? dueSlot : null, nextAt };
 }
 
 function sixMonthsFrom(date) {
