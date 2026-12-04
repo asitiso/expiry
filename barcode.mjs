@@ -87,22 +87,32 @@ export function parseBarcode(raw) {
 
 const catalogRequests = new Map();
 
+function loadCatalogShard(prefix, query, fetchFile) {
+  const key = prefix + query;
+  if (!catalogRequests.has(key)) {
+    const request = fetchFile(new URL('./catalog/' + prefix + '.json' + query, import.meta.url))
+      .then(async response => {
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error('Product catalog request failed');
+        return { names: await response.json(), isLocal: response.headers.get('X-Expiry-Local-Catalog') === '1' };
+      })
+      .catch(() => {
+        catalogRequests.delete(key);
+        return null;
+      });
+    catalogRequests.set(key, request);
+  }
+  return catalogRequests.get(key);
+}
+
 export async function lookupProductName(code, fetchFile = fetch) {
   if (!/^880\d{10}$/.test(code)) return '';
   const prefix = code.slice(0, 7);
-  if (!catalogRequests.has(prefix)) {
-    const request = fetchFile(new URL('./catalog/' + prefix + '.json', import.meta.url))
-      .then(response => {
-        if (response.status === 404) return {};
-        if (!response.ok) throw new Error('Product catalog request failed');
-        return response.json();
-      })
-      .catch(() => {
-        catalogRequests.delete(prefix);
-        return {};
-      });
-    catalogRequests.set(prefix, request);
-  }
-  const catalog = await catalogRequests.get(prefix);
-  return typeof catalog[code] === 'string' ? catalog[code] : '';
+  const catalog = await loadCatalogShard(prefix, '', fetchFile);
+  const name = catalog?.names?.[code];
+  if (typeof name === 'string') return name;
+  if (!catalog?.isLocal) return '';
+  const newer = await loadCatalogShard(prefix, '?source=web', fetchFile);
+  const updatedName = newer?.names?.[code];
+  return typeof updatedName === 'string' ? updatedName : '';
 }

@@ -187,7 +187,8 @@
   font-size: 13px;
 }
 .desktop-other-team p { color: var(--desktop-text); }
-.desktop-other-counts { display: flex; flex-wrap: wrap; gap: 3px 15px; }
+.desktop-other-status:empty { display: none; }
+.desktop-other-counts:not([hidden]) { display: flex; flex-wrap: wrap; gap: 3px 15px; }
 .desktop-other-counts span { color: var(--desktop-status, var(--desktop-muted)); font-variant-numeric: tabular-nums; }
 
 .desktop-weekly {

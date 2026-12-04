@@ -20,6 +20,21 @@ internal static class HostPolicyTests
             Assert(!HostPolicy.AllowsDocument(untrusted), "blocks " + untrusted);
         }
 
+        const string catalogShard = "https://asitiso.github.io/expiry/catalog/8800500.json";
+        Assert(HostPolicy.CatalogShard(catalogShard, "GET") == "8800500.json", "trusted catalog GET resolves the prefix file");
+        Assert(HostPolicy.CatalogShard(catalogShard, "POST") == null, "only GET can use the local catalog");
+        foreach (string rejected in new[] {
+            catalogShard + "?source=web", catalogShard + "?", catalogShard + "#section",
+            catalogShard.Replace("https://", "http://"), catalogShard.Replace("github.io", "github.io.example.org"),
+            catalogShard.Replace("github.io", "github.io:8443"), catalogShard.Replace("asitiso", "user@asitiso"),
+            catalogShard.Replace("/expiry/", "/another-app/"), catalogShard.Replace("8800500", "88005001"),
+            catalogShard.Replace("8800500", "88005a0"), catalogShard.Replace(".json", ".JSON"),
+            catalogShard.Replace("/catalog/", "/catalog/nested/")
+        })
+        {
+            Assert(HostPolicy.CatalogShard(rejected, "GET") == null, "leaves request to WebView2: " + rejected);
+        }
+
         string sound;
         double volume;
         const string beep = "{\"type\":\"expiry-alert\",\"sound\":\"beep\",\"volume\":0.35}";
@@ -51,7 +66,7 @@ internal static class HostPolicyTests
             previousTone = full;
         }
 
-        Console.WriteLine("Host navigation, alert message validation, and PCM tone checks passed.");
+        Console.WriteLine("Host navigation, catalog request policy, alert message validation, and PCM tone checks passed.");
     }
 
     private static int Peak(byte[] wave)
