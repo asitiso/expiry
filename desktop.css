@@ -101,7 +101,7 @@
 .desktop-scanner { border-inline-start: 4px solid var(--desktop-accent); }
 .desktop-scan-form { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .desktop-scan-form label { font-size: 15px; font-weight: 700; }
-.desktop-scan-form input, .desktop-sound-controls select, .desktop-threshold-row :is(input, select) {
+.desktop-scan-form input, .desktop-sound-controls select, .desktop-threshold-row :is(input, select), #desktop-alert-times input {
   min-height: 40px;
   padding: 8px 11px;
   border: 1px solid var(--desktop-border);
@@ -142,6 +142,14 @@
 .desktop-sound-controls input { min-height: 40px; min-width: 170px; accent-color: var(--desktop-accent); }
 .desktop-sound-controls output { text-align: end; color: var(--desktop-muted); font-variant-numeric: tabular-nums; }
 .desktop-sound-test { min-height: 40px; }
+.desktop-alert-time-settings { margin-top: 14px; padding: 12px; border: 1px solid var(--desktop-border); border-radius: 8px; }
+.desktop-alert-time-settings legend { padding-inline: 5px; font-size: 13px; font-weight: 700; }
+#desktop-alert-times { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+#desktop-alert-times label { display: grid; gap: 5px; font-size: 13px; font-weight: 700; }
+#desktop-alert-times input { width: 145px; font-variant-numeric: tabular-nums; }
+#desktop-alert-times input[aria-invalid="true"] { border-color: var(--desktop-danger); }
+#desktop-alert-time-status { color: var(--desktop-danger); }
+#desktop-alert-time-status:empty { display: none; }
 .desktop-startup-controls { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--desktop-border); }
 .desktop-startup-controls label { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
 .desktop-startup-controls input { width: 17px; height: 17px; accent-color: var(--desktop-accent); }

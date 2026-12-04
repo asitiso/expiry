@@ -1,4 +1,4 @@
-import { weeklyAlert, weeklyRows, weeklySchedule } from './weekly.mjs';
+import { normalizeAlertTimes, weeklyAlert, weeklyDelivery, weeklyRows, weeklySchedule } from './weekly.mjs';
 
 const STATUS_LABELS = {
   all: '전체',
@@ -204,6 +204,11 @@ function installSoundSettings(settingsTab, refresh) {
       <label>목요일 하루 알림 횟수<select id="desktop-daily-count">${counts}</select></label>
       <button class="desktop-link desktop-sound-test" id="desktop-sound-test" type="button">알림음 듣기</button>
     </div>
+    <fieldset class="desktop-alert-time-settings">
+      <legend>목요일 알림 시간 (한국 시간)</legend>
+      <div id="desktop-alert-times"></div>
+      <p id="desktop-alert-time-status" role="status"></p>
+    </fieldset>
     <p id="desktop-alert-hours"></p>
     <p class="desktop-sound-feedback" role="status"></p>
     <div class="desktop-startup-controls" hidden>
@@ -218,6 +223,8 @@ function installSoundSettings(settingsTab, refresh) {
   const daily = panel.querySelector('#desktop-daily-count');
   const volumeOutput = panel.querySelector('output');
   const hours = panel.querySelector('#desktop-alert-hours');
+  const timeFields = panel.querySelector('#desktop-alert-times');
+  const timeStatus = panel.querySelector('#desktop-alert-time-status');
   const preview = panel.querySelector('#desktop-sound-test');
   const message = panel.querySelector('.desktop-sound-feedback');
   const startup = panel.querySelector('#desktop-startup');
@@ -228,7 +235,9 @@ function installSoundSettings(settingsTab, refresh) {
   sound.value = saved?.sound === 'off' || Object.hasOwn(CHIMES, saved?.sound) ? saved.sound : 'chime';
   volume.value = Number.isFinite(saved?.volume) ? saved.volume : 60;
   repeat.value = COUNT_OPTIONS.includes(saved?.repeat) ? saved.repeat : 1;
-  daily.value = COUNT_OPTIONS.includes(saved?.daily) ? saved.daily : 1;
+  let activeTimes = normalizeAlertTimes(saved?.times) ?? normalizeAlertTimes(saved?.daily) ?? ['09:00'];
+  let timeInputs = [];
+  daily.value = activeTimes.length;
   let audioContext;
   let nativeReady = false;
   let startupTimer;
@@ -238,10 +247,40 @@ function installSoundSettings(settingsTab, refresh) {
     volume.disabled = sound.value === 'off';
     repeat.disabled = volume.disabled;
     preview.disabled = volume.disabled || Number(volume.value) === 0;
-    hours.textContent = '목요일 ' + COUNT_OPTIONS.slice(0, Number(daily.value))
-      .map(count => String(7 + count * 2).padStart(2, '0') + ':00').join(' · ') + ' (한국 시간)';
+    hours.textContent = '저장된 알림 시간 · 목요일 ' + activeTimes.join(' · ') + ' (한국 시간)';
     message.textContent = '';
-    if (save) writeLocal(SOUND_KEY, { sound: sound.value, volume: Number(volume.value), repeat: Number(repeat.value), daily: Number(daily.value) });
+    if (save) writeLocal(SOUND_KEY, {
+      sound: sound.value, volume: Number(volume.value), repeat: Number(repeat.value),
+      daily: activeTimes.length, times: activeTimes
+    });
+  }
+
+  function saveTimes() {
+    const nextTimes = normalizeAlertTimes(timeInputs.map(input => input.value));
+    const valid = Boolean(nextTimes);
+    for (const input of timeInputs) input.setAttribute('aria-invalid', String(!valid));
+    timeStatus.textContent = valid ? '' : '알림 시간을 빠짐없이 서로 다르게 입력해 주세요. 저장된 시간으로 알립니다.';
+    if (!valid) return;
+    activeTimes = nextTimes;
+    updateControls();
+    refresh();
+  }
+
+  function showTimes(values) {
+    timeInputs = values.map((value, index) => {
+      const label = document.createElement('label');
+      label.textContent = (index + 1) + '번째 알림';
+      const input = document.createElement('input');
+      input.type = 'time';
+      input.step = '60';
+      input.required = true;
+      input.value = value;
+      input.setAttribute('aria-describedby', 'desktop-alert-time-status');
+      input.addEventListener('change', saveTimes);
+      label.append(input);
+      return input;
+    });
+    timeFields.replaceChildren(...timeInputs.map(input => input.parentElement));
   }
 
   async function play() {
@@ -278,8 +317,22 @@ function installSoundSettings(settingsTab, refresh) {
     }
   }
 
-  for (const control of [sound, repeat, daily]) control.addEventListener('change', () => updateControls());
-  daily.addEventListener('change', refresh);
+  for (const control of [sound, repeat]) control.addEventListener('change', () => updateControls());
+  daily.addEventListener('change', () => {
+    const values = activeTimes.slice(0, Number(daily.value));
+    while (values.length < Number(daily.value)) {
+      const [hour, minute] = values.at(-1).split(':').map(Number);
+      let minutes = (hour * 60 + minute + 120) % 1440;
+      let time;
+      do {
+        time = String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+        minutes = (minutes + 1) % 1440;
+      } while (values.includes(time));
+      values.push(time);
+    }
+    showTimes(values);
+    saveTimes();
+  });
   volume.addEventListener('input', () => updateControls());
   preview.addEventListener('click', () => {
     message.textContent = '';
@@ -308,9 +361,10 @@ function installSoundSettings(settingsTab, refresh) {
     });
     POST({ type: 'expiry-startup-get' });
   }
+  showTimes(activeTimes);
   updateControls(false);
   return { play, canPlay: () => nativeReady || Boolean(bridge && Number(repeat.value) === 1 && ['beep', 'chime', 'bell'].includes(sound.value))
-    || Boolean(navigator.userActivation?.hasBeenActive), enabled: () => !preview.disabled, dailyCount: () => Number(daily.value) };
+    || Boolean(navigator.userActivation?.hasBeenActive), enabled: () => !preview.disabled, times: () => activeTimes };
 }
 
 export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThreshold }) {
@@ -545,14 +599,15 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
     waitingForGesture = false;
     if (!currentTeamData?.team) return;
     const now = Date.now();
-    const schedule = weeklySchedule(now);
+    const times = audio.times();
+    const schedule = weeklySchedule(now, times[0]);
     const persisted = readLocal(WEEKLY_ALERT_KEY);
     const previousDelivery = persisted ?? lastDelivery;
-    const alert = weeklyAlert(now, schedule, audio.dailyCount(), previousDelivery);
+    const alert = weeklyAlert(now, schedule, times, previousDelivery);
     weeklyTimer = setTimeout(refreshWeekly, Math.max(100, alert.nextAt - now + 20));
     const { team, entries, ready, loaded, otherEntries, otherReady, otherUnavailable } = currentTeamData;
     const acrossTeams = Object.hasOwn(TEAM_NAMES, team);
-    const dateText = schedule.date.replaceAll('-', '.') + ' 09:00 기준';
+    const dateText = schedule.date.replaceAll('-', '.') + ' ' + times[0] + ' 기준';
     if (weeklyDate.textContent !== dateText) weeklyDate.textContent = dateText;
     if (!loaded || (acrossTeams && !otherEntries)) {
       const summary = otherUnavailable ? '동기화 확인 필요' : '현황 동기화 중…';
@@ -568,14 +623,14 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
     const history = weeklyHistory.get(storageKey);
     const previousIds = history[schedule.previousDate];
 
-    if (cachedWeeklyReport?.date !== schedule.date || cachedWeeklyReport.team !== team
+    if (cachedWeeklyReport?.dueAt !== schedule.dueAt || cachedWeeklyReport.team !== team
       || cachedWeeklyReport.entries !== entries || cachedWeeklyReport.otherEntries !== otherEntries) {
       const groups = [{ team, entries }];
       if (acrossTeams) groups.push({ team: currentTeamData.otherTeam, entries: otherEntries });
       const rows = weeklyRows(groups, schedule, Array.isArray(previousIds) ? new Set(previousIds) : null);
       const byTeam = { Q1: [], Q2: [] };
       for (const row of rows) if (Object.hasOwn(byTeam, row.team)) byTeam[row.team].push(row);
-      cachedWeeklyReport = { date: schedule.date, team, entries, otherEntries, rows, byTeam };
+      cachedWeeklyReport = { date: schedule.date, dueAt: schedule.dueAt, team, entries, otherEntries, rows, byTeam };
     }
     const { rows } = cachedWeeklyReport;
     if (activeWeeklyReport?.source !== cachedWeeklyReport || activeWeeklyReport.ready !== isReady) {
@@ -588,7 +643,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
     waitingForGesture = audio.enabled() && !audio.canPlay();
     if (waitingForGesture) return;
 
-    lastDelivery = { date: schedule.date, slot: alert.slot };
+    lastDelivery = weeklyDelivery(schedule.date, times, alert.slot, previousDelivery);
     writeLocal(WEEKLY_ALERT_KEY, lastDelivery);
     const currentIds = history[schedule.date];
     const notifiedIds = new Set(Array.isArray(currentIds) ? currentIds : EMPTY);

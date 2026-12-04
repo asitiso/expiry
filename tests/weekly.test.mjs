@@ -3,6 +3,53 @@ import { test } from 'node:test';
 import { weeklyRows, weeklySchedule } from '../weekly.mjs';
 import * as reminders from '../weekly.mjs';
 
+test('accepts up to five distinct minute times and migrates the saved daily count', () => {
+  assert.deepEqual(reminders.normalizeAlertTimes(['18:40', '08:15', '12:05']), ['08:15', '12:05', '18:40']);
+  assert.deepEqual(reminders.normalizeAlertTimes(3), ['09:00', '11:00', '13:00']);
+  for (const invalid of [[], ['09:00', '09:00'], ['24:00'], ['9:00'], ['10:60'], ['01:00','02:00','03:00','04:00','05:00','06:00']]) {
+    assert.equal(reminders.normalizeAlertTimes(invalid), null);
+  }
+});
+
+test('custom Thursday time starts the report at the selected Korea minute', () => {
+  const due = Date.parse('2026-12-03T07:35:00Z'); // 16:35 KST
+  assert.equal(weeklySchedule(due - 1, '16:35').date, '2026-11-26');
+  const schedule = weeklySchedule(due, '16:35');
+  assert.equal(schedule.date, '2026-12-03');
+  assert.equal(schedule.dueAt, due);
+  assert.equal(schedule.nextAt, Date.parse('2026-12-10T07:35:00Z'));
+  assert.equal(weeklySchedule(Date.parse('2026-12-06T14:59:59Z'), '16:35').canCatchUp, true);
+  assert.equal(weeklySchedule(Date.parse('2026-12-06T15:00:00Z'), '16:35').canCatchUp, false);
+});
+
+test('custom times schedule each alarm and preserve delivered times through edits and restart', () => {
+  const times = ['08:15', '12:05', '18:40'];
+  const first = Date.parse('2026-12-02T23:15:00Z');
+  const schedule = weeklySchedule(first, times[0]);
+  assert.deepEqual(reminders.weeklyAlert(first, schedule, times), { slot: 0, nextAt: Date.parse('2026-12-03T03:05:00Z') });
+  const delivered = reminders.weeklyDelivery(schedule.date, times, 0);
+  assert.equal(reminders.weeklyAlert(first, schedule, times, delivered).slot, null);
+  const second = Date.parse('2026-12-03T03:05:00Z');
+  assert.deepEqual(reminders.weeklyAlert(second, schedule, times, delivered), { slot: 1, nextAt: Date.parse('2026-12-03T09:40:00Z') });
+  const afterSecond = reminders.weeklyDelivery(schedule.date, times, 1, delivered);
+  const reordered = ['07:00', '12:05', '18:40'];
+  assert.equal(reminders.weeklyAlert(second, weeklySchedule(second, reordered[0]), reordered, afterSecond).slot, null);
+  assert.equal(reminders.weeklyAlert(second, schedule, times, JSON.parse(JSON.stringify(afterSecond))).slot, null);
+  assert.equal(reminders.weeklyAlert(second, schedule, ['08:15','11:00','18:40'], {date:schedule.date,slot:1}).slot, null);
+});
+
+test('midnight and late-night Thursday alarms remain on Thursday', () => {
+  const first = Date.parse('2026-12-02T15:00:00Z');
+  const late = Date.parse('2026-12-03T14:59:00Z');
+  const times = ['00:00', '23:59'];
+  const schedule = weeklySchedule(first, times[0]);
+  assert.equal(schedule.date, '2026-12-03');
+  assert.deepEqual(reminders.weeklyAlert(first, schedule, times), {slot:0,nextAt:late});
+  assert.equal(reminders.weeklyAlert(late, schedule, times, {date:schedule.date, deliveredTimes:['00:00']}).slot,1);
+  const friday = Date.parse('2026-12-03T15:00:00Z');
+  assert.equal(reminders.weeklyAlert(friday, schedule, times, {date:schedule.date, deliveredTimes:['00:00']}).slot,null);
+});
+
 test('spaced Thursday alerts skip missed slots and suppress duplicates after restart', () => {
   const now = Date.parse('2026-12-03T04:15:00Z'); // Thursday 13:15 KST
   const schedule = weeklySchedule(now);
