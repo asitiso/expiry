@@ -122,7 +122,9 @@
   .expiry-notice:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border-inline-start: 3px solid #BA7517; border-radius: var(--radius); background: var(--bg); font-size: 13px; }
 
   /* 연속 촬영 */
-  .capture-start { margin-bottom: 12px; padding: 14px; }
+  .capture-actions { margin-bottom: 12px; }
+  .capture-actions[hidden] { display: none; }
+  .capture-start { padding: 12px 8px; }
   .capture-start .ti, #capture-shutter .ti { font-size: 20px; }
   .capture-dialog { position: fixed; inset: auto 0 0; margin: 0 auto; border: 0; color: var(--text); }
   .capture-dialog::backdrop { background: rgba(0,0,0,0.55); }
@@ -264,18 +266,21 @@
         </div>
       </div>
       <div class="filter-row">
-        <button class="filter-btn active" onclick="setFilter('all',this)">전체</button>
-        <button class="filter-btn" onclick="setFilter('danger',this)">긴급</button>
-        <button class="filter-btn" onclick="setFilter('warn',this)">주의</button>
-        <button class="filter-btn" onclick="setFilter('ok',this)">양호</button>
-        <button class="filter-btn" onclick="setFilter('expired',this)">만료</button>
+        <button class="filter-btn active" data-expiry-filter="all" onclick="setFilter('all',this)">전체</button>
+        <button class="filter-btn" data-expiry-filter="danger" onclick="setFilter('danger',this)">긴급</button>
+        <button class="filter-btn" data-expiry-filter="warn" onclick="setFilter('warn',this)">주의</button>
+        <button class="filter-btn" data-expiry-filter="ok" onclick="setFilter('ok',this)">양호</button>
+        <button class="filter-btn" data-expiry-filter="expired" onclick="setFilter('expired',this)">만료</button>
       </div>
       <div id="drug-list"></div>
     </div>
 
     <!-- 추가 탭 -->
     <div id="tab-add" class="section">
-      <button type="button" class="btn capture-start" id="capture-start"><i class="ti ti-camera" aria-hidden="true"></i> 연속 촬영</button>
+      <div class="btn-row capture-actions" id="capture-actions">
+        <button type="button" class="btn btn-primary capture-start" id="barcode-start"><i class="ti ti-barcode" aria-hidden="true"></i> 바코드 스캔</button>
+        <button type="button" class="btn capture-start" id="capture-start"><i class="ti ti-camera" aria-hidden="true"></i> 연속 촬영</button>
+      </div>
       <div class="previews">
         <div class="preview-box" id="preview-name-box">
           <img id="preview-name" alt="약품명 사진">
@@ -285,6 +290,10 @@
           <img id="preview-exp" alt="유효기간 사진">
           <div class="preview-label">유효기간 사진</div>
         </div>
+        <div class="preview-box" id="preview-barcode-box">
+          <img id="preview-barcode" alt="바코드와 포장 표기 사진">
+          <div class="preview-label">바코드 사진</div>
+        </div>
       </div>
       <div class="analyzing" id="analyzing">
         <i class="ti ti-loader spin" style="font-size:18px;margin-right:6px;vertical-align:-3px;"></i><span id="analyzing-msg">인식 중...</span>
@@ -292,6 +301,7 @@
       <div class="ocr-log" id="ocr-log" role="status">
         <div class="ocr-log-item" id="ocr-result-name" hidden></div>
         <div class="ocr-log-item" id="ocr-result-exp" hidden></div>
+        <div class="ocr-log-item" id="ocr-result-barcode" hidden></div>
       </div>
       <div class="form-card">
         <div class="form-title">
@@ -305,6 +315,10 @@
         <div class="form-row">
           <label for="inp-exp">유효기간 *</label>
           <input type="text" id="inp-exp" inputmode="numeric" placeholder="예) 20271231">
+        </div>
+        <div class="form-row">
+          <label for="inp-lot">제조번호</label>
+          <input type="text" id="inp-lot" placeholder="예) C002731B" maxlength="40" spellcheck="false">
         </div>
         <div class="form-row">
           <label>보관 위치</label>
@@ -357,7 +371,9 @@
       <div class="settings-card">
         <div class="settings-title">데이터 관리</div>
         <button class="btn" onclick="exportData()"><i class="ti ti-download"></i> 데이터 내보내기 (JSON)</button>
+        <a class="btn" href="./downloads/Expiry-Windows-x64.zip" download style="margin-top:8px;text-decoration:none"><i class="ti ti-device-desktop-down" aria-hidden="true"></i> 윈도우 프로그램 받기</a>
       </div>
+      <div class="footer-note">제품명 자료 · <a href="https://www.data.go.kr/data/15067462/fileData.do">건강보험심사평가원</a> 2026-08-31</div>
       <div class="footer-note">센트럴온누리약국 유효기간 관리 v2.0</div>
     </div>
   </div>
@@ -393,6 +409,10 @@
       <input type="date" id="edit-exp">
     </div>
     <div class="form-row">
+      <label for="edit-lot">제조번호</label>
+      <input type="text" id="edit-lot" maxlength="40" spellcheck="false">
+    </div>
+    <div class="form-row">
       <label>보관 위치</label>
       <input type="text" id="edit-loc">
     </div>
@@ -411,6 +431,7 @@
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, setDoc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { lookupProductName, parseBarcode } from './barcode.mjs';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCeyhQKKEnHXyGG0XpOoxP4Wp576eb8QFE",
@@ -432,11 +453,18 @@ let currentTeam = null;
 let currentUser = null;
 let unsubscribe = null;
 let unsubscribeTeamDoc = null;
+let unsubscribeOtherTeam = null;
+let otherTeam = '';
+let otherDrugs = null;
+let currentReady = false;
+let otherUnavailable = false;
 let drugs = [];
 let currentFilter = 'all';
 let expiryRefreshTimer;
 let dismissedExpiryNotice = '';
 let editingId = null;
+let scannedGtin = '';
+let desktop = null;
 
 // ─── 로컬 설정 ───
 function saveLocal() {
@@ -556,6 +584,10 @@ function enterApp() {
 function logout() {
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   if (unsubscribeTeamDoc) { unsubscribeTeamDoc(); unsubscribeTeamDoc = null; }
+  if (unsubscribeOtherTeam) { unsubscribeOtherTeam(); unsubscribeOtherTeam = null; }
+  otherTeam = ''; otherDrugs = null;
+  currentReady = false; otherUnavailable = false;
+  desktop?.reset();
   try { localStorage.removeItem('pharmacy_session'); } catch(e) {}
   currentTeam = null; currentUser = null; drugs = [];
   geminiKey = '';
@@ -575,12 +607,16 @@ window.logout = logout;
 function startListen() {
   if (unsubscribe) unsubscribe();
   setSyncState('syncing');
+  currentReady = false;
   const q = query(collection(db, 'teams', currentTeam, 'drugs'), orderBy('exp', 'asc'));
-  unsubscribe = onSnapshot(q, (snap) => {
+  const receive = snap => {
+    currentReady = !desktop || (!snap.metadata?.fromCache && !snap.metadata?.hasPendingWrites);
     drugs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderList();
-    setSyncState('online');
-  }, (err) => { setSyncState('offline'); console.error(err); });
+    setSyncState(currentReady ? 'online' : 'syncing');
+  };
+  const connectionError = err => { currentReady = false; renderList(); setSyncState('offline'); console.error(err); };
+  unsubscribe = desktop ? onSnapshot(q, { includeMetadataChanges: true }, receive, connectionError) : onSnapshot(q, receive, connectionError);
 
   // 팀에서 설정한 인식 키를 실시간 동기화합니다.
   if (unsubscribeTeamDoc) unsubscribeTeamDoc();
@@ -588,6 +624,27 @@ function startListen() {
     const key = snap.data()?.geminiKey;
     geminiKey = typeof key === 'string' ? key.trim() : '';
   });
+
+  if (unsubscribeOtherTeam) { unsubscribeOtherTeam(); unsubscribeOtherTeam = null; }
+  otherTeam = desktop && SHARED_OCR_TEAMS.includes(currentTeam) ? SHARED_OCR_TEAMS.find(team => team !== currentTeam) : '';
+  otherDrugs = null;
+  otherUnavailable = false;
+  renderOtherTeam(getKoreanToday());
+  if (otherTeam) {
+    const team = otherTeam;
+    const otherQuery = query(collection(db, 'teams', team, 'drugs'), orderBy('exp', 'asc'));
+    unsubscribeOtherTeam = onSnapshot(otherQuery, { includeMetadataChanges: true }, snapshot => {
+      if (otherTeam !== team) return;
+      otherUnavailable = false;
+      otherDrugs = snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites ? null : snapshot.docs.map(record => ({ id: record.id, ...record.data() }));
+      renderOtherTeam(getKoreanToday());
+    }, () => {
+      if (otherTeam !== team) return;
+      otherDrugs = null;
+      otherUnavailable = true;
+      renderOtherTeam(getKoreanToday());
+    });
+  }
 }
 
 function setSyncState(state) {
@@ -680,16 +737,28 @@ function updateStats(entries, today) {
   }
 }
 
-function renderList() {
-  const today = getKoreanToday();
+function getExpiryEntries(records, today) {
   const warningLimit = getDaysUntilMonthLimit(today, 1);
   const goodLimit = getDaysUntilMonthLimit(today, 6);
-  const entries = drugs.map(drug => {
+  return records.map(drug => {
     const expiry = parseExpiryDate(drug.exp);
     const days = expiry ? (expiry - today) / DAY_MS : Infinity;
     return { drug, days, status: getStatus(days, warningLimit, goodLimit) };
   });
+}
+
+function renderOtherTeam(today) {
+  if (otherTeam) desktop?.renderTeamSummary?.(otherTeam, otherDrugs ? getExpiryEntries(otherDrugs, today) : null, { unavailable: otherUnavailable });
+}
+
+function renderList() {
+  const today = getKoreanToday();
+  const entries = getExpiryEntries(drugs, today);
   updateStats(entries, today);
+  if (desktop && currentTeam) {
+    desktop.render(entries, { team: currentTeam, today: today.toISOString().slice(0, 10), filter: currentFilter, ready: currentReady });
+    renderOtherTeam(today);
+  }
   const container = document.getElementById('drug-list');
   const filtered = entries.filter(({ status }) => currentFilter === 'all' || status === currentFilter);
   // pinned(먼저) 항목을 최상단으로, 그 다음은 유효기간 임박순
@@ -712,6 +781,7 @@ function renderList() {
     const subParts = [];
     subParts.push('<span class="' + daysColorClass + '" style="font-weight:600;">' + daysText + '</span>');
     if (st !== 'unknown') subParts.push('<span class="drug-meta-text">' + formatExp(drug.exp) + (drug.qty ? ' · ' + esc(drug.qty) : '') + '</span>');
+    if (drug.lot) subParts.push('<span class="drug-meta-text">제조번호 ' + esc(drug.lot) + '</span>');
     if (drug.loc) subParts.push('<span class="drug-meta-text"><i class="ti ti-map-pin" style="font-size:11px;"></i> ' + esc(drug.loc) + '</span>');
     if (drug.addedBy) subParts.push('<span class="drug-meta-text"><i class="ti ti-user" style="font-size:11px;"></i> ' + esc(drug.addedBy) + '</span>');
     const subrow = subParts.map((p,i) => (i>0 ? '<span class="sep">·</span>' : '') + p).join('');
@@ -759,7 +829,7 @@ window.switchTab = switchTab;
 function setFilter(f, el) {
   currentFilter = f;
   document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-  el.classList.add('active');
+  el?.classList.add('active');
   renderList();
 }
 window.setFilter = setFilter;
@@ -769,11 +839,13 @@ function resetAddForm() {
   for (const request of ocrRequests.values()) request.abort();
   ocrRequests.clear();
   autoFilledValues.clear();
-  ['inp-name','inp-exp','inp-loc','inp-qty'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('preview-name-box').style.display = 'none';
-  document.getElementById('preview-exp-box').style.display = 'none';
-  setOcrResult('name', '');
-  setOcrResult('exp', '');
+  scannedGtin = '';
+  ['inp-name','inp-exp','inp-lot','inp-loc','inp-qty'].forEach(id => document.getElementById(id).value = '');
+  for (const mode of ['name', 'exp', 'barcode']) {
+    document.getElementById('preview-' + mode + '-box').style.display = 'none';
+    document.getElementById('preview-' + mode).removeAttribute('src');
+    setOcrResult(mode, '');
+  }
   updateOcrProgress();
 }
 
@@ -797,6 +869,8 @@ async function addDrug() {
   try {
     await addDoc(collection(db, 'teams', currentTeam, 'drugs'), {
       name, exp,
+      ...(scannedGtin ? { gtin: scannedGtin } : {}),
+      lot: document.getElementById('inp-lot').value.trim(),
       loc: document.getElementById('inp-loc').value.trim(),
       qty: document.getElementById('inp-qty').value.trim(),
       addedBy: currentUser,
@@ -817,12 +891,13 @@ async function deleteDrug(id, e) {
 window.deleteDrug = deleteDrug;
 
 function openEditModal(id, e) {
-  e.stopPropagation();
+  e?.stopPropagation();
   const drug = drugs.find(d => d.id === id);
   if (!drug) return;
   editingId = id;
   document.getElementById('edit-name').value = drug.name || '';
   document.getElementById('edit-exp').value = drug.exp || '';
+  document.getElementById('edit-lot').value = drug.lot || '';
   document.getElementById('edit-loc').value = drug.loc || '';
   document.getElementById('edit-qty').value = drug.qty || '';
   document.getElementById('edit-modal').classList.add('open');
@@ -842,6 +917,7 @@ async function saveEdit() {
   try {
     await updateDoc(doc(db, 'teams', currentTeam, 'drugs', editingId), {
       name, exp,
+      lot: document.getElementById('edit-lot').value.trim(),
       loc: document.getElementById('edit-loc').value.trim(),
       qty: document.getElementById('edit-qty').value.trim(),
       editedBy: currentUser,
@@ -872,7 +948,7 @@ window.exportData = exportData;
 // ─── OCR ───
 const ocrRequests = new Map();
 const autoFilledValues = new Map();
-const ocrLabels = { name: '약품명', exp: '유효기간' };
+const ocrLabels = { name: '약품명', exp: '유효기간', barcode: '바코드·포장 표기' };
 const photoTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
 const keyError = '설정 → API 설정에서 유효한 Gemini API 키를 확인해주세요.';
 
@@ -880,6 +956,28 @@ const ocrPrompts = {
   name: '약 포장에 인쇄된 제품명만 읽으세요. 제품명에 붙은 정·캡슐 등 제형과 함량은 보이는 그대로 포함하세요. 제조사, 성분명, 로트 번호, 품목코드를 제품명으로 쓰지 마세요. qty는 30정처럼 명시된 포장 수량만 읽으세요. 보이지 않거나 확실히 읽을 수 없는 항목은 null로 응답하세요.',
   exp: '약 포장에 인쇄된 유효기간, 사용기한, EXP, EXPIRY 또는 날짜 뒤의 “까지” 표기를 찾아 만료 날짜만 읽으세요. 제조일(MFG, MFD), 제조번호(LOT), 바코드는 제외하세요. YYYY.MM.DD, YY.MM.DD, YYYYMMDD, YYYY년 M월 D일을 YYYY-MM-DD로 정리하세요. 두 자리 연도는 2000년대로 해석하세요. 일자가 없거나, 월일 순서가 모호하거나, 숫자가 확실히 보이지 않으면 추정하지 말고 null로 응답하세요.'
 };
+
+const barcodeFieldLabels = { name: '약품명', exp: '유효기간', lot: '제조번호' };
+const barcodeFieldPrompts = {
+  name: 'name은 포장에 인쇄된 정확한 약품명입니다. 성분명이나 회사명으로 제품명을 추정하지 마세요.',
+  exp: 'exp는 유효기간, 사용기한 또는 EXP의 날짜입니다. 제조일은 제외하고 YYYY-MM-DD로 응답하세요. 일자나 순서가 불명확하면 null입니다.',
+  lot: 'lot은 제조번호, LOT 또는 BATCH 옆에 인쇄된 값입니다. 라벨에 날짜와 별도로 인쇄된 로트 줄도 확인하세요. 앞의 0과 알파벳을 유지하고 (21) 일련번호, 제품코드, 날짜와 구별하세요.'
+};
+
+function photoMimeType(file) {
+  const mimeType = Object.values(photoTypes).includes(file.type) ? file.type : photoTypes[file.name.split('.').pop().toLowerCase()];
+  if (!mimeType) throw new Error('JPG, PNG, WEBP, HEIC 또는 HEIF 사진을 선택해주세요.');
+  if (file.size > 14000000) throw new Error('사진 용량이 너무 큽니다. 글자가 선명하게 보이도록 가까이서 다시 촬영해주세요.');
+  return mimeType;
+}
+
+function showPhotoPreview(mode, mimeType, data) {
+  const preview = document.getElementById('preview-' + mode);
+  const box = document.getElementById('preview-' + mode + '-box');
+  preview.onerror = () => { box.style.display = 'none'; };
+  preview.src = 'data:' + mimeType + ';base64,' + data;
+  box.style.display = 'block';
+}
 
 function readPhoto(file) {
   return new Promise((resolve, reject) => {
@@ -913,12 +1011,22 @@ function updateOcrProgress() {
   document.getElementById('analyzing').style.display = pending.length ? 'block' : 'none';
 }
 
-async function requestPhotoOcr(data, mimeType, mode, signal) {
+function cleanPhotoField(field, value) {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (field === 'exp') return parseExpiryDate(cleaned) ? cleaned : '';
+  if (field === 'lot') return /^[A-Za-z0-9][A-Za-z0-9./_-]{0,39}$/.test(cleaned) ? cleaned : '';
+  return cleaned;
+}
+
+async function requestPhotoOcr(data, mimeType, mode, signal, missingFields) {
   const apiKey = geminiKey;
   if (!apiKey) throw new Error(keyError);
-  const fields = mode === 'name' ? ['name', 'qty'] : ['exp'];
+  const fields = missingFields || (mode === 'name' ? ['name', 'qty'] : ['exp']);
+  const prompt = missingFields ? '이 사진의 약품 라벨에서 요청한 항목만 읽으세요. 확실히 보이지 않는 값은 추정하지 말고 null로 응답하세요. ' +
+    fields.map(field => barcodeFieldPrompts[field]).join(' ') : ocrPrompts[mode];
   const body = JSON.stringify({
-    contents: [{ parts: [{ inlineData: { mimeType, data } }, { text: ocrPrompts[mode] }] }],
+    contents: [{ parts: [{ inlineData: { mimeType, data } }, { text: prompt }] }],
     generationConfig: {
       maxOutputTokens: 512,
       thinkingConfig: { thinkingLevel: 'MINIMAL' },
@@ -945,7 +1053,8 @@ async function requestPhotoOcr(data, mimeType, mode, signal) {
       const parts = payload?.candidates?.[0]?.content?.parts || [];
       const text = parts.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('');
       const result = text ? JSON.parse(text) : null;
-      if (mode === 'name' ? typeof result?.name === 'string' && result.name.trim() : parseExpiryDate(result?.exp)) return result;
+      const requiredFields = missingFields || [mode];
+      if (requiredFields.some(field => cleanPhotoField(field, result?.[field]))) return result;
       readWithoutResult = true;
       continue;
     }
@@ -971,7 +1080,6 @@ async function recognizePhoto(file, mode) {
   const request = new AbortController();
   ocrRequests.set(mode, request);
   const timeout = setTimeout(() => request.abort(new DOMException('인식 시간이 초과됐습니다. 다시 촬영해주세요.', 'TimeoutError')), 25000);
-  const preview = document.getElementById('preview-' + mode);
   const box = document.getElementById('preview-' + mode + '-box');
   const input = document.getElementById('inp-' + mode);
   const qty = document.getElementById('inp-qty');
@@ -987,14 +1095,10 @@ async function recognizePhoto(file, mode) {
   updateOcrProgress();
 
   try {
-    const mimeType = Object.values(photoTypes).includes(file.type) ? file.type : photoTypes[file.name.split('.').pop().toLowerCase()];
-    if (!mimeType) throw new Error('JPG, PNG, WEBP, HEIC 또는 HEIF 사진을 선택해주세요.');
-    if (file.size > 14000000) throw new Error('사진 용량이 너무 큽니다. 글자가 선명하게 보이도록 가까이서 다시 촬영해주세요.');
+    const mimeType = photoMimeType(file);
     const data = await readPhoto(file);
     if (request.signal.aborted) throw request.signal.reason;
-    preview.onerror = () => { box.style.display = 'none'; };
-    preview.src = 'data:' + mimeType + ';base64,' + data;
-    box.style.display = 'block';
+    showPhotoPreview(mode, mimeType, data);
 
     const result = await requestPhotoOcr(data, mimeType, mode, request.signal);
     if (request.signal.aborted) throw request.signal.reason;
@@ -1003,7 +1107,8 @@ async function recognizePhoto(file, mode) {
       return;
     }
 
-    const value = mode === 'name' ? result.name.trim() : result.exp.replace(/-/g, '');
+    const cleaned = cleanPhotoField(mode, result[mode]);
+    const value = mode === 'exp' ? cleaned.replace(/-/g, '') : cleaned;
     if (input.value === initialValue) {
       input.value = value;
       autoFilledValues.set(input.id, value);
@@ -1028,7 +1133,103 @@ async function recognizePhoto(file, mode) {
   }
 }
 
-// ─── 연속 촬영 ───
+// ─── 바코드 입력 ───
+function clearAutoFilled(input) {
+  if (input.value === autoFilledValues.get(input.id)) input.value = '';
+  autoFilledValues.delete(input.id);
+}
+
+function fillScanField(field, value, original) {
+  const input = document.getElementById('inp-' + field);
+  if (!value || input.value !== original[field]) return;
+  input.value = field === 'exp' ? value.replace(/-/g, '') : value;
+  autoFilledValues.set(input.id, input.value);
+}
+
+async function fillBarcodeScan({ barcode, file }) {
+  for (const request of ocrRequests.values()) request.abort();
+  ocrRequests.clear();
+  const request = new AbortController();
+  const { signal } = request;
+  ocrRequests.set('barcode', request);
+  const timeout = setTimeout(() => request.abort(new DOMException('인식 시간이 초과됐습니다. 다시 시도해주세요.', 'TimeoutError')), 30000);
+  const fields = Object.keys(barcodeFieldLabels);
+  const original = {};
+  for (const field of [...fields, 'qty']) {
+    const input = document.getElementById('inp-' + field);
+    clearAutoFilled(input);
+    original[field] = input.value;
+  }
+  for (const mode of ['name', 'exp', 'barcode']) {
+    setOcrResult(mode, '');
+    document.getElementById('preview-' + mode + '-box').style.display = 'none';
+  }
+  scannedGtin = '';
+  updateOcrProgress();
+
+  try {
+    let mimeType, data;
+    if (file) {
+      mimeType = photoMimeType(file);
+      data = await readPhoto(file);
+      signal.throwIfAborted();
+      showPhotoPreview('barcode', mimeType, data);
+      const { decodeBarcodePhoto } = await import('./barcode-image.mjs');
+      barcode = await decodeBarcodePhoto(file, signal);
+      signal.throwIfAborted();
+    }
+
+    const values = { name: '', exp: barcode?.expiry || '', lot: barcode?.lot || '' };
+    if (barcode) {
+      scannedGtin = barcode.gtin;
+      fillScanField('exp', values.exp, original);
+      fillScanField('lot', values.lot, original);
+      values.name = await lookupProductName(barcode.code) || drugs.find(drug => drug.gtin === barcode.gtin)?.name || '';
+      signal.throwIfAborted();
+      fillScanField('name', values.name, original);
+    }
+
+    const missing = fields.filter(field => !values[field]);
+    if (file && missing.length) {
+      const printed = await requestPhotoOcr(data, mimeType, 'barcode', signal, missing);
+      signal.throwIfAborted();
+      for (const field of missing) {
+        values[field] = cleanPhotoField(field, printed?.[field]);
+        fillScanField(field, values[field], original);
+      }
+    }
+
+    const unresolved = fields.filter(field => !values[field] && !document.getElementById('inp-' + field).value.trim());
+    const message = unresolved.length
+      ? unresolved.map(field => barcodeFieldLabels[field]).join('·') + '을 확인해주세요. 포장 표기를 직접 입력할 수 있습니다.'
+      : '자동입력했습니다. 포장의 표시와 비교한 뒤 저장해주세요.';
+    setOcrResult('barcode', message);
+    return { kind: unresolved.length ? 'partial' : 'success', message };
+  } catch (error) {
+    if (ocrRequests.get('barcode') !== request) return { kind: 'error', message: '인식을 취소했습니다.' };
+    const message = error instanceof TypeError || error instanceof SyntaxError
+      ? '인식 결과를 불러오지 못했습니다. 다시 스캔하거나 직접 입력해주세요.'
+      : error.message;
+    setOcrResult('barcode', message, message === keyError);
+    return { kind: 'error', message };
+  } finally {
+    clearTimeout(timeout);
+    if (ocrRequests.get('barcode') === request) {
+      ocrRequests.delete('barcode');
+      updateOcrProgress();
+    }
+  }
+}
+
+function scanBarcodeText(raw) {
+  if (!currentTeam) return { kind: 'error', message: '먼저 팀에 입장해주세요.' };
+  const barcode = parseBarcode(raw);
+  if (!barcode) return { kind: 'error', message: '의약품 코드를 읽지 못했습니다. 바코드를 다시 스캔해주세요.' };
+  switchTab('add');
+  return fillBarcodeScan({ barcode });
+}
+
+// ─── 카메라 촬영 ───
 const captureDialog = document.getElementById('capture-dialog');
 const captureVideo = document.getElementById('capture-video');
 const captureShutter = document.getElementById('capture-shutter');
@@ -1053,6 +1254,12 @@ function closeCapture() {
 }
 
 function updateCaptureStep(run) {
+  if (run.mode === 'barcode') {
+    document.getElementById('capture-title').textContent = '바코드 스캔';
+    document.getElementById('capture-hint').textContent = '네모난 바코드와 유효기간·제조번호 글자가 한 화면에 선명하게 보이도록 맞춰주세요.';
+    document.getElementById('capture-shutter-label').textContent = '바코드 사진 찍기';
+    return;
+  }
   const hasName = Boolean(run.namePhoto);
   document.getElementById('capture-title').textContent = hasName ? '2/2 유효기간 촬영' : '1/2 약품명 촬영';
   document.getElementById('capture-hint').textContent = hasName
@@ -1069,9 +1276,9 @@ function useFileCapture(run) {
   captureShutter.disabled = false;
 }
 
-async function openCapture() {
+async function openCapture(mode) {
   if (captureRun) return;
-  const run = { namePhoto: null, usePicker: false };
+  const run = { mode, namePhoto: null, usePicker: false };
   captureRun = run;
   updateCaptureStep(run);
   captureStatus.textContent = '카메라 여는 중…';
@@ -1100,6 +1307,11 @@ async function openCapture() {
 
 function acceptCapture(run, file) {
   if (captureRun !== run) return;
+  if (run.mode === 'barcode') {
+    closeCapture();
+    fillBarcodeScan({ file });
+    return;
+  }
   if (!run.namePhoto) {
     run.namePhoto = file;
     updateCaptureStep(run);
@@ -1110,11 +1322,18 @@ function acceptCapture(run, file) {
 
   const namePhoto = run.namePhoto;
   closeCapture();
+  ocrRequests.get('barcode')?.abort();
+  ocrRequests.delete('barcode');
+  scannedGtin = '';
+  clearAutoFilled(document.getElementById('inp-lot'));
+  document.getElementById('preview-barcode-box').style.display = 'none';
+  setOcrResult('barcode', '');
   recognizePhoto(namePhoto, 'name');
   recognizePhoto(file, 'exp');
 }
 
-document.getElementById('capture-start').addEventListener('click', openCapture);
+document.getElementById('barcode-start').addEventListener('click', () => openCapture('barcode'));
+document.getElementById('capture-start').addEventListener('click', () => openCapture('sequence'));
 document.getElementById('capture-close').addEventListener('click', closeCapture);
 captureDialog.addEventListener('cancel', event => {
   event.preventDefault();
@@ -1164,6 +1383,23 @@ captureFile.addEventListener('change', () => {
 document.getElementById('today-date') && (document.getElementById('today-date').textContent = new Date().toLocaleDateString('ko-KR', { year:'numeric', month:'long', day:'numeric' }));
 
 // ─── 자동 로그인 ───
+if (new URL(window.location.href).searchParams.get('desktop') === '1') {
+  try {
+    const { initDesktop } = await import('./desktop.js');
+    desktop = initDesktop({
+      onScan: scanBarcodeText,
+      onOpen: openEditModal,
+      setFilter: status => {
+        switchTab('list');
+        setFilter(status, document.querySelector('[data-expiry-filter="' + status + '"]'));
+      }
+    });
+    document.getElementById('capture-actions').hidden = true;
+  } catch (error) {
+    console.error('윈도우 대시보드를 열 수 없습니다.', error);
+  }
+}
+
 const session = loadLocal();
 if (session && session.team && session.user) {
   currentTeam = session.team; currentUser = session.user;
