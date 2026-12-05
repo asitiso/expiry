@@ -9,6 +9,16 @@ test('reads GS1 scanner output and preserves lot leading zeroes', () => {
   assert.deepEqual(parseBarcode(`]d201${gtin}1728060410000062\u001d21EXAMPLE0001\r\n`), expected);
 });
 
+test('reads the Newland Data Matrix code ID before its AIM identifier', () => {
+  const scanned = 'u]d201088064160752271727030610F00387\u001d21240040A15905';
+  assert.deepEqual(parseBarcode(scanned), {
+    gtin: '08806416075227', code: '8806416075227', expiry: '2027-03-06',
+    lot: 'F00387', serial: '240040A15905'
+  });
+  assert.equal(parseBarcode(`u]d201${gtin}1728060410uLOT`).lot, 'uLOT');
+  assert.equal(parseBarcode(`garbage]d201${gtin}`), null);
+});
+
 test('reads parenthesized input and variable fields before the product code', () => {
   assert.deepEqual(parseBarcode(`(10)000062(01)${gtin}(21)EXAMPLE0001(17)280604`), expected);
   assert.deepEqual(parseBarcode(`]C110000062<GS>01${gtin}1728060421EXAMPLE0001`), expected);

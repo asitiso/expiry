@@ -68,7 +68,10 @@ function lotOrSerial(value) {
 }
 
 export function parseBarcode(raw) {
-  const text = String(raw ?? '').trim().replace(/^\][a-z]\d/i, '').replace(/<(?:GS|FNC1)>|\[GS\]/gi, groupSeparator);
+  const text = String(raw ?? '').trim()
+    .replace(/^u(?=\]d2)/i, '')
+    .replace(/^\][a-z]\d/i, '')
+    .replace(/<(?:GS|FNC1)>|\[GS\]/gi, groupSeparator);
   if (!text || text.length > 512) return null;
   const standalone = /^\d+$/.test(text) && [8, 12, 13, 14].includes(text.length);
   const fields = standalone ? new Map([['01', text]]) : readFields(text);
