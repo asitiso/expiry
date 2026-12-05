@@ -19,6 +19,20 @@ test('reads the Newland Data Matrix code ID before its AIM identifier', () => {
   assert.equal(parseBarcode(`garbage]d201${gtin}`), null);
 });
 
+test('reads retail EAN and UPC codes with Newland code IDs and AIM identifiers', () => {
+  const product = { gtin: '08806581083928', code: '8806581083928', expiry: '', lot: '', serial: '' };
+  assert.deepEqual(parseBarcode('d]E08806581083928'), product);
+  assert.deepEqual(parseBarcode(']E08806581083928'), product);
+  assert.deepEqual(parseBarcode('8806581083928'), product);
+  assert.deepEqual(parseBarcode('c]E0036000291452'), { ...product, gtin: '00036000291452', code: '036000291452' });
+  assert.equal(parseBarcode('x]E08806581083928'), null);
+  assert.equal(parseBarcode('d]E08806581083929'), null);
+});
+
+test('reads GS1 Code 128 with the paired Newland code ID', () => {
+  assert.deepEqual(parseBarcode(`j]C101${gtin}1728060410000062\u001d21EXAMPLE0001`), expected);
+});
+
 test('reads parenthesized input and variable fields before the product code', () => {
   assert.deepEqual(parseBarcode(`(10)000062(01)${gtin}(21)EXAMPLE0001(17)280604`), expected);
   assert.deepEqual(parseBarcode(`]C110000062<GS>01${gtin}1728060421EXAMPLE0001`), expected);

@@ -550,7 +550,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
       return;
     }
     const isTabSuffix = event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
-      && /^(?:u?\]d2|\(\d{2,4}\)\S|(?:01|02)\d{14}|\d{8}$|\d{12,14}$)/i.test(input.value.trim());
+      && /^(?:u?\]d\d|[dc]?\]E\d|j?\]C\d|\(\d{2,4}\)\S|(?:01|02)\d{14}|\d{8}$|\d{12,14}$)/i.test(input.value.trim());
     const isMappedReturn = event.ctrlKey && !event.altKey && !event.metaKey
       && (event.key.toLowerCase() === 'm' || event.key.toLowerCase() === 'j');
     if (event.key === 'Enter' || isTabSuffix || isMappedReturn) readScan(event);
