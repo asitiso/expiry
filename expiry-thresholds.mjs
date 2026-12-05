@@ -180,7 +180,8 @@ export function installExpiryThresholdSettings(settingsElement, { onSave }) {
         await onSave(team, settings);
         card.saved = settings;
         message.dataset.kind = 'success';
-        message.textContent = '저장했습니다.';
+        const applied = STATUSES.map(status => THRESHOLD_LABELS[status] + ' ' + settings[status].amount + UNITS[settings[status].unit].label);
+        message.textContent = '저장하고 적용했습니다. ' + applied.join(' · ');
       } catch {
         message.dataset.kind = 'error';
         message.textContent = '기준을 저장하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.';

@@ -371,7 +371,7 @@ function installSoundSettings(settingsTab, refresh) {
     || Boolean(navigator.userActivation?.hasBeenActive), enabled: () => !preview.disabled, times: () => activeTimes };
 }
 
-export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThreshold }) {
+export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, formatThreshold }) {
   const main = document.getElementById('main-app');
   const content = main.querySelector('.content');
   const listTab = document.getElementById('tab-list');
@@ -387,7 +387,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
 
   const stylesheet = document.createElement('link');
   stylesheet.rel = 'stylesheet';
-  stylesheet.href = new URL('./desktop.css?layout=inline-v1', import.meta.url).href;
+  stylesheet.href = new URL('./desktop.css?layout=print-v1', import.meta.url).href;
   document.head.append(stylesheet);
 
   const scanner = document.createElement('section');
@@ -506,7 +506,21 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
   listHeading.className = 'desktop-list-heading';
   listHeading.tabIndex = -1;
   listHeading.textContent = '등록 품목';
-  listTab.insertBefore(listHeading, listTab.querySelector('.filter-row') || drugList);
+  const listTools = document.createElement('div');
+  listTools.className = 'desktop-list-tools';
+  listTools.append(listHeading);
+  const printButton = document.createElement('button');
+  printButton.type = 'button';
+  printButton.className = 'desktop-link';
+  printButton.textContent = '목록 인쇄';
+  printButton.title = '선택한 팀·상태의 전체 목록 인쇄 · 프린터 선택';
+  printButton.disabled = true;
+  printButton.addEventListener('click', () => onPrint?.({
+    teamLabel: TEAM_SCOPES[dashboardScope.get()] || teamName(currentTeamData?.team),
+    statusLabel: STATUS_LABELS[currentTeamData?.filter] || '전체'
+  }));
+  listTools.append(printButton);
+  listTab.insertBefore(listTools, listTab.querySelector('.filter-row') || drugList);
 
   dashboard.addEventListener('click', event => {
     const button = event.target.closest('[data-desktop-filter]');
@@ -689,6 +703,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
     const chosen = scope === 'all' ? combinedEntries : scope === team ? entries : otherEntries ?? EMPTY;
     const waitingForCurrent = scope !== otherTeam && !loaded;
     const waitingForOther = otherTeam && scope !== team && !otherEntries;
+    printButton.disabled = !onPrint || waitingForCurrent || Boolean(waitingForOther);
     const refreshing = !waitingForCurrent && !waitingForOther
       && ((scope !== otherTeam && !ready) || (otherTeam && scope !== team && !otherReady));
     const message = waitingForOther && otherUnavailable ? teamName(otherTeam) + ' 현황을 불러올 수 없습니다.'

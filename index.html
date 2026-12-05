@@ -1462,9 +1462,13 @@ document.getElementById('today-date') && (document.getElementById('today-date').
 // ─── 자동 로그인 ───
 if (desktopMode) {
   try {
-    const { initDesktop } = await import('./desktop.js');
+    const [{ initDesktop }, { printExpiryList }] = await Promise.all([import('./desktop.js'), import('./expiry-print.mjs')]);
     desktop = initDesktop({
       onScan: scanBarcodeText,
+      onPrint: labels => {
+        renderList();
+        printExpiryList({ rows: sortedList?.rows || [], today: getKoreanToday().toISOString().slice(0, 10), ...labels });
+      },
       onOpen: openEditModal,
       formatThreshold,
       onTeamFilter: () => {
@@ -1481,7 +1485,9 @@ if (desktopMode) {
         if (!currentTeam || (currentTeam !== team && ![currentTeam, team].every(code => SHARED_OCR_TEAMS.includes(code)))) {
           throw new Error('팀을 확인해 주세요.');
         }
+        const savingTeam = currentTeam;
         await updateDoc(doc(db, 'teams', team), { expiryThresholds });
+        if (currentTeam === savingTeam) syncExpiryThresholds(team, expiryThresholds);
       }
     });
     document.getElementById('team-threshold-summary').hidden = true;
