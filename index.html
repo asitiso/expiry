@@ -456,8 +456,8 @@
     </div>
     <p id="edit-feedback" role="status"></p>
     <div class="btn-row" style="margin-top:8px;">
-      <button class="btn" onclick="closeEditModal()"><i class="ti ti-x"></i> 취소</button>
-      <button class="btn btn-primary" onclick="saveEdit()"><i class="ti ti-check"></i> 저장</button>
+      <button class="btn" id="edit-cancel" onclick="closeEditModal()">취소</button>
+      <button class="btn btn-primary" id="edit-save" onclick="saveEdit()"><i class="ti ti-check"></i> 저장</button>
     </div>
   </div>
 </div>
@@ -507,6 +507,8 @@ let dismissedExpiryNotice = '';
 let editingDrug = null;
 let detailDrug = null;
 const deletingDrugs = new Set();
+const savingDrugs = new Set();
+const pendingSaveMessage = '서버에 저장 중입니다. 창을 닫아도 저장은 계속됩니다.';
 let scannedGtin = '';
 let desktop = null;
 let thresholdSettings = null;
@@ -636,7 +638,7 @@ function enterApp() {
 
 function logout() {
   document.getElementById('drug-detail-dialog').close();
-  closeEditModal(true);
+  closeEditModal();
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   if (unsubscribeTeamDoc) { unsubscribeTeamDoc(); unsubscribeTeamDoc = null; }
   if (unsubscribeOtherTeam) { unsubscribeOtherTeam(); unsubscribeOtherTeam = null; }
@@ -1061,9 +1063,14 @@ function refreshDrugDetails() {
     definition.textContent = value || '미입력';
     fields.append(term, definition);
   }
-  const busy = deletingDrugs.has(JSON.stringify([team, id]));
+  const key = JSON.stringify([team, id]);
+  const saving = savingDrugs.has(key);
+  const busy = deletingDrugs.has(key) || saving;
   detailEditButton.disabled = busy;
   detailDeleteButton.disabled = busy;
+  const feedback = document.getElementById('drug-detail-feedback');
+  if (saving) feedback.textContent = pendingSaveMessage;
+  else if (feedback.textContent === pendingSaveMessage) feedback.textContent = '';
 }
 
 function openDrugDetail(id, event, team = currentTeam) {
@@ -1081,6 +1088,7 @@ async function deleteDrug(id, event, team = currentTeam) {
   const drug = findDrug(id, team);
   const key = JSON.stringify([team, id]);
   const teamLabel = desktop ? desktop.teamName(team) : team;
+  if (savingDrugs.has(key)) { alert(pendingSaveMessage); return; }
   if (!drug || deletingDrugs.has(key) || !confirm(teamLabel + ' · “' + drug.name + '” 품목을 삭제하시겠습니까?')) return;
   if (!findDrug(id, team)) return;
   deletingDrugs.add(key);
@@ -1100,7 +1108,9 @@ async function deleteDrug(id, event, team = currentTeam) {
 window.deleteDrug = deleteDrug;
 
 function setEditBusy(busy) {
-  document.querySelectorAll('#edit-modal input, #edit-modal button').forEach(field => { field.disabled = busy; });
+  document.querySelectorAll('#edit-modal input').forEach(field => { field.disabled = busy; });
+  document.getElementById('edit-save').disabled = busy;
+  document.getElementById('edit-cancel').textContent = busy ? '닫기' : '취소';
 }
 
 function openEditModal(id, event, team = currentTeam) {
@@ -1108,8 +1118,13 @@ function openEditModal(id, event, team = currentTeam) {
   if (editingDrug?.busy) return;
   const drug = findDrug(id, team);
   if (!drug) return;
+  if (savingDrugs.has(JSON.stringify([team, id]))) {
+    if (drugDetailDialog.open) refreshDrugDetails();
+    else alert(pendingSaveMessage);
+    return;
+  }
   if (drugDetailDialog.open) drugDetailDialog.close();
-  editingDrug = { id, team, busy: false };
+  editingDrug = { id, team, sessionTeam: currentTeam, user: currentUser, busy: false };
   setEditBusy(false);
   document.getElementById('edit-team').textContent = desktop ? desktop.teamName(team) : team;
   document.getElementById('edit-feedback').textContent = '';
@@ -1123,10 +1138,10 @@ function openEditModal(id, event, team = currentTeam) {
 }
 window.openEditModal = openEditModal;
 
-function closeEditModal(force = false) {
-  if (editingDrug?.busy && !force) return;
+function closeEditModal() {
   document.getElementById('edit-modal').classList.remove('open');
   editingDrug = null;
+  setEditBusy(false);
 }
 window.closeEditModal = closeEditModal;
 function closeModal(event) { if (event.target === document.getElementById('edit-modal')) closeEditModal(); }
@@ -1145,23 +1160,30 @@ async function saveEdit() {
   if (!name || !parseExpiryDate(exp)) { feedback.textContent = '약품명과 올바른 유효기간을 입력해주세요. 예) 20271231'; return; }
   if (!findDrug(target.id, target.team)) { feedback.textContent = '품목을 확인할 수 없습니다. 창을 닫고 목록을 다시 확인해주세요.'; return; }
   target.busy = true;
+  const key = JSON.stringify([target.team, target.id]);
+  savingDrugs.add(key);
   setEditBusy(true);
-  feedback.textContent = '저장 중…';
+  feedback.textContent = pendingSaveMessage;
   try {
     await updateDoc(doc(db, 'teams', target.team, 'drugs', target.id), {
       name, exp,
       lot: document.getElementById('edit-lot').value.trim(),
       loc: document.getElementById('edit-loc').value.trim(),
       qty: document.getElementById('edit-qty').value.trim(),
-      editedBy: currentUser,
+      editedBy: target.user,
       editedAt: new Date().toISOString()
     });
-    if (editingDrug === target) closeEditModal(true);
+    if (editingDrug === target) closeEditModal();
   } catch (error) {
     if (editingDrug === target) feedback.textContent = '수정 실패: ' + error.message;
+    else if (currentTeam === target.sessionTeam && currentUser === target.user) {
+      alert((desktop ? desktop.teamName(target.team) : target.team) + ' · ' + name + ' 수정 실패: ' + error.message);
+    }
   } finally {
     target.busy = false;
+    savingDrugs.delete(key);
     if (!editingDrug || editingDrug === target) setEditBusy(false);
+    refreshDrugDetails();
   }
 }
 window.saveEdit = saveEdit;

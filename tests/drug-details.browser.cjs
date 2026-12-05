@@ -11,9 +11,9 @@ export const addDoc=()=>{};export const setDoc=()=>{};export const writeBatch=()
 const data={Q1:{'shared-id':{name:'조제 테스트',exp:'2026-12-20',loc:'A1',qty:'1통',lot:'Q1-001'}},Q2:{'shared-id':{name:'일반 테스트',exp:'2026-12-21',loc:'B1',qty:'3통',lot:'000123',gtin:'08806581083928'}}};
 const listeners=new Map();
 function emit(team){listeners.get(team)?.({docs:Object.entries(data[team]).map(([id,d])=>({id,data:()=>structuredClone(d)})),metadata:{fromCache:false,hasPendingWrites:false}});}
-window.mockFirestore={data,updates:[],deletes:[],fail:false};
+window.mockFirestore={data,updates:[],deletes:[],fail:false,hold:false,release:null,reject:null};
 export const getDoc=async()=>({exists:()=>true});
-export const updateDoc=async(ref,value)=>{if(window.mockFirestore.fail)throw Error('unavailable');window.mockFirestore.updates.push({ref,value});Object.assign(data[ref[1]][ref[3]],value);emit(ref[1]);};
+export const updateDoc=async(ref,value)=>{if(window.mockFirestore.fail)throw Error('unavailable');if(window.mockFirestore.hold)await new Promise((resolve,reject)=>{window.mockFirestore.release=resolve;window.mockFirestore.reject=reject;});window.mockFirestore.updates.push({ref,value});Object.assign(data[ref[1]][ref[3]],value);emit(ref[1]);};
 export const deleteDoc=async ref=>{if(window.mockFirestore.fail)throw Error('unavailable');window.mockFirestore.deletes.push(ref);delete data[ref[1]][ref[3]];emit(ref[1]);};
 export const onSnapshot=(ref,opts,next)=>{const cb=typeof opts==='function'?opts:next;if(ref.length===2)cb({data:()=>({})});else{listeners.set(ref[1],cb);emit(ref[1]);}return()=>{};};
 `;
@@ -87,6 +87,44 @@ export const onSnapshot=(ref,opts,next)=>{const cb=typeof opts==='function'?opts
   await page.evaluate(()=>{window.mockFirestore.fail=false;});
   await page.getByRole('button',{name:'취소',exact:true}).click();
   console.log('PASS failed edits keep the form open and do not report a successful save.');
+
+  await page.locator('#drug-list').getByRole('button',{name:'일반약 수정 상세',exact:true}).click();
+  await detail.getByRole('button',{name:'수정',exact:true}).click();
+  await page.locator('#edit-qty').fill('5통');
+  await page.evaluate(()=>{window.mockFirestore.hold=true;});
+  await page.getByRole('button',{name:'저장',exact:true}).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#edit-modal.open').count(),0,'A pending save must not trap the whole application.');
+  await page.locator('#drug-list').getByRole('button',{name:'일반약 수정 상세',exact:true}).click();
+  assert.equal(await detail.getByRole('button',{name:'수정',exact:true}).isDisabled(),true);
+  await detail.getByRole('button',{name:'닫기',exact:true}).click();
+  await page.locator('#drug-list').getByRole('button',{name:'조제 테스트 상세',exact:true}).click();
+  await detail.getByRole('button',{name:'수정',exact:true}).click();
+  await page.locator('#edit-name').fill('유지할 다른 품목의 초안');
+  await page.evaluate(()=>{window.mockFirestore.hold=false;window.mockFirestore.release();});
+  await page.waitForFunction(()=>window.mockFirestore.data.Q2['shared-id'].qty==='5통');
+  assert.equal(await page.locator('#edit-modal.open').count(),1);
+  assert.equal(await page.locator('#edit-name').inputValue(),'유지할 다른 품목의 초안');
+  await page.getByRole('button',{name:'취소',exact:true}).click();
+  console.log('PASS delayed saves can be dismissed, prevent duplicate writes, and leave another item’s draft intact.');
+
+  await page.locator('#drug-list').getByRole('button',{name:'일반약 수정 상세',exact:true}).click();
+  await detail.getByRole('button',{name:'수정',exact:true}).click();
+  await page.locator('#edit-qty').fill('6통');
+  await page.evaluate(()=>{window.mockFirestore.hold=true;});
+  await page.getByRole('button',{name:'저장',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await page.locator('#drug-list').getByRole('button',{name:'조제 테스트 상세',exact:true}).click();
+  await detail.getByRole('button',{name:'수정',exact:true}).click();
+  await page.locator('#edit-name').fill('실패 알림 후에도 유지할 초안');
+  let detachedFailure='';
+  page.once('dialog',async dialog=>{detachedFailure=dialog.message();await dialog.accept();});
+  await page.evaluate(()=>{window.mockFirestore.hold=false;window.mockFirestore.reject(new Error('backend rejected'));});
+  assert.match(detachedFailure,/일반약.*수정 실패/);
+  assert.equal(await page.locator('#edit-name').inputValue(),'실패 알림 후에도 유지할 초안');
+  assert.equal(await page.evaluate(()=>window.mockFirestore.data.Q2['shared-id'].qty),'5통');
+  await page.getByRole('button',{name:'취소',exact:true}).click();
+  console.log('PASS a dismissed save still reports backend failure without altering another draft.');
 
   await page.locator('#drug-list').getByRole('button',{name:'일반약 수정 상세',exact:true}).click();
   page.once('dialog',d=>d.dismiss());
