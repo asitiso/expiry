@@ -356,8 +356,12 @@ function installSoundSettings(settingsTab, refresh) {
       nativeReady = true;
       startupControls.hidden = false;
       startup.checked = data.enabled;
-      startup.disabled = false;
-      startupFeedback.textContent = data.error ? '자동 실행 설정을 저장하지 못했습니다. 다시 시도해 주세요.' : '';
+        const parentManaged = data.managedBy === 'parent';
+        startup.closest('label').hidden = parentManaged;
+        startupControls.querySelector('p').hidden = parentManaged;
+        startup.disabled = parentManaged;
+        startupFeedback.textContent = parentManaged ? 'Windows 자동 실행은 주문처찾기 설정 → 자동 실행에서 관리합니다.'
+          : data.error ? '자동 실행 설정을 저장하지 못했습니다. 다시 시도해 주세요.' : '';
     });
     POST({ type: 'expiry-startup-get' });
   }
