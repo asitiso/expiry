@@ -6,6 +6,7 @@ using System.Web.Script.Serialization;
 internal enum HostMessageKind
 {
     Alert,
+    StopAlert,
     StartupGet,
     StartupSet,
     ShowWeekly
@@ -87,6 +88,8 @@ internal static class HostPolicy
         {
             case "expiry-alert":
                 return ReadAlert(fields);
+            case "expiry-alert-stop":
+                return fields.Count == 1 ? new HostMessage { Kind = HostMessageKind.StopAlert } : null;
             case "expiry-startup-get":
                 return fields.Count == 1 ? new HostMessage { Kind = HostMessageKind.StartupGet } : null;
             case "expiry-startup-set":

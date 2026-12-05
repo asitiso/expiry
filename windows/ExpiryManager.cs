@@ -13,7 +13,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("약국 유효기간 관리")]
 [assembly: AssemblyProduct("약국 유효기간 관리")]
-[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyVersion("1.0.6.0")]
 
 internal static class Program
 {
@@ -444,6 +444,9 @@ internal sealed class ExpiryWindow : Form
                 break;
             case HostMessageKind.StartupGet:
                 SendStartupState(core, null);
+                break;
+            case HostMessageKind.StopAlert:
+                player.Stop();
                 break;
             case HostMessageKind.StartupSet:
                 SendStartupState(core, message.Enabled);

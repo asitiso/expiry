@@ -138,6 +138,8 @@
 .desktop-scan-status[data-kind="success"] { color: var(--desktop-accent); }
 .desktop-sound-panel h2 { font-size: 16px; }
 .desktop-sound-controls { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: end; margin-top: 12px; }
+.desktop-alert-switch { display: inline-flex; align-items: center; gap: 8px; padding-top: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.desktop-alert-switch input { width: 18px; height: 18px; accent-color: var(--desktop-accent); }
 .desktop-sound-controls label { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: baseline; font-size: 13px; font-weight: 700; }
 .desktop-sound-controls :is(select, input) { grid-column: 1 / -1; }
 .desktop-sound-controls input { min-height: 40px; min-width: 170px; accent-color: var(--desktop-accent); }
