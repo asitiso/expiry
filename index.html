@@ -182,7 +182,7 @@
   .drug-detail-fields { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 10px 16px; margin-bottom: 16px; font-size: 14px; }
   .drug-detail-fields dt { color: var(--text2); }
   .drug-detail-fields dd { margin: 0; overflow-wrap: anywhere; }
-  .drug-detail-dialog .btn-row { flex-wrap: wrap; }
+  .drug-detail-dialog .btn-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .drug-delete-button { color: #a1262c; border-color: #a1262c; }
   #edit-team { margin-bottom: 12px; color: var(--text2); font-size: 13px; }
   #edit-feedback, #drug-detail-feedback { color: #a1262c; margin-bottom: 8px; font-size: 13px; }
