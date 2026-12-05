@@ -152,6 +152,7 @@
 #desktop-alert-time-status:empty { display: none; }
 .desktop-startup-controls { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--desktop-border); }
 .desktop-startup-controls label { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+.desktop-startup-controls label[hidden], .desktop-startup-controls p[hidden] { display: none; }
 .desktop-startup-controls input { width: 17px; height: 17px; accent-color: var(--desktop-accent); }
 .desktop-startup-feedback:empty { display: none; }
 .desktop-login-help { font-size: 12px; margin-top: 8px; }

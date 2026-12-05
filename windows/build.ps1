@@ -74,7 +74,8 @@ try {
     $hostSource = Join-Path $PSScriptRoot 'ExpiryManager.cs'
     $localCatalog = Join-Path $PSScriptRoot 'LocalDrugCatalog.cs'
     $startup = Join-Path $PSScriptRoot 'DesktopStartup.cs'
-    & $compiler @compilerArgs /target:winexe "/out:$exe" "/win32manifest:$manifest" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$viewCore" "/reference:$viewWinForms" $policy $tones $hostSource $localCatalog $startup
+    $embedded = Join-Path $PSScriptRoot 'EmbeddedHost.cs'
+    & $compiler @compilerArgs /target:winexe "/out:$exe" "/win32manifest:$manifest" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$viewCore" "/reference:$viewWinForms" $policy $tones $hostSource $localCatalog $startup $embedded
     if ($LASTEXITCODE -ne 0) { throw "Windows app compilation failed with exit code $LASTEXITCODE." }
 
     $catalogRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'catalog'

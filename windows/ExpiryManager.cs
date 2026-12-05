@@ -13,13 +13,23 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("약국 유효기간 관리")]
 [assembly: AssemblyProduct("약국 유효기간 관리")]
-[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
 
 internal static class Program
 {
     [STAThread]
     private static void Main(string[] arguments)
     {
+        EmbeddedHost embedded = null;
+        if (Array.IndexOf(arguments, EmbeddedHost.Argument) >= 0)
+        {
+            embedded = EmbeddedHost.Parse(arguments);
+            if (embedded == null)
+            {
+                EmbeddedHost.Fail("invalid-parent", 2);
+                return;
+            }
+        }
         bool launchInTray = Array.IndexOf(arguments, DesktopStartup.Argument) >= 0;
         string instanceId;
         using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
@@ -40,7 +50,11 @@ internal static class Program
             }
             if (!ownsMutex)
             {
-                if (!launchInTray)
+                if (embedded != null)
+                {
+                    EmbeddedHost.Fail("instance-busy", 3);
+                }
+                else if (!launchInTray)
                 {
                     activate.Set();
                 }
@@ -48,7 +62,16 @@ internal static class Program
             }
             try
             {
-                RunWindow(launchInTray, activate);
+                RunWindow(launchInTray, activate, embedded);
+            }
+            catch (Exception error)
+            {
+                if (embedded == null)
+                {
+                    throw;
+                }
+                Debug.WriteLine(error);
+                EmbeddedHost.Fail("embed-failed", 4);
             }
             finally
             {
@@ -57,10 +80,14 @@ internal static class Program
         }
     }
 
-    private static void RunWindow(bool launchInTray, EventWaitHandle activate)
+    private static void RunWindow(bool launchInTray, EventWaitHandle activate, EmbeddedHost embedded)
     {
-        var startup = new DesktopStartup(Application.ExecutablePath);
-        if (!launchInTray)
+        if (embedded != null)
+        {
+            embedded.ApplyParentDpiContext();
+        }
+        var startup = embedded == null ? new DesktopStartup(Application.ExecutablePath) : null;
+        if (!launchInTray && startup != null)
         {
             try
             {
@@ -73,10 +100,15 @@ internal static class Program
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using (var window = new ExpiryWindow(startup))
+        using (var window = embedded == null ? new ExpiryWindow(startup) : new ExpiryWindow(null, embedded))
         using (var context = new ApplicationContext())
         {
             window.FormClosed += (sender, args) => context.ExitThread();
+            if (embedded != null)
+            {
+                embedded.Run(window, context, activate);
+                return;
+            }
             if (launchInTray)
             {
                 window.StartInTray();
@@ -113,6 +145,7 @@ internal sealed class ExpiryWindow : Form
     private readonly LocalDrugCatalog localCatalog = new LocalDrugCatalog();
     private readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 30000 };
     private readonly DesktopStartup startup;
+    private readonly EmbeddedHost embedded;
     private MemoryStream tone;
     private ulong? navigationId;
     private FormWindowState restoreState = FormWindowState.Normal;
@@ -121,13 +154,28 @@ internal sealed class ExpiryWindow : Form
     private bool dashboardLoadedOnce;
     private bool retryInitialDashboard;
 
-    internal ExpiryWindow(DesktopStartup startup)
+    internal ExpiryWindow(DesktopStartup startup) : this(startup, null)
+    {
+    }
+
+    internal ExpiryWindow(DesktopStartup startup, EmbeddedHost embedded)
     {
         this.startup = startup;
+        this.embedded = embedded;
         Text = "약국 유효기간 관리";
-        Size = new Size(1320, 900);
-        MinimumSize = new Size(720, 540);
-        StartPosition = FormStartPosition.CenterScreen;
+        if (embedded == null)
+        {
+            Size = new Size(1320, 900);
+            MinimumSize = new Size(720, 540);
+            StartPosition = FormStartPosition.CenterScreen;
+        }
+        else
+        {
+            TopLevel = false;
+            ShowInTaskbar = false;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+        }
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Malgun Gothic", 10);
 
@@ -144,16 +192,19 @@ internal sealed class ExpiryWindow : Form
         retry = new Button { Text = "다시 시도", AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
         runtimeLink = new LinkLabel { Text = "Microsoft Edge WebView2 Runtime 다운로드", AutoSize = true };
 
-        trayMenu = new ContextMenuStrip();
-        trayMenu.Items.Add("열기", null, (sender, args) => RestoreWindow());
-        trayMenu.Items.Add("종료", null, (sender, args) => Close());
-        trayIcon = new NotifyIcon { Text = Text, Icon = SystemIcons.Application, ContextMenuStrip = trayMenu, Visible = true };
-        trayIcon.MouseClick += (sender, args) => {
-            if (args.Button == MouseButtons.Left)
-            {
-                RestoreWindow();
-            }
-        };
+        if (embedded == null)
+        {
+            trayMenu = new ContextMenuStrip();
+            trayMenu.Items.Add("열기", null, (sender, args) => RestoreWindow());
+            trayMenu.Items.Add("종료", null, (sender, args) => Close());
+            trayIcon = new NotifyIcon { Text = Text, Icon = SystemIcons.Application, ContextMenuStrip = trayMenu, Visible = true };
+            trayIcon.MouseClick += (sender, args) => {
+                if (args.Button == MouseButtons.Left)
+                {
+                    RestoreWindow();
+                }
+            };
+        }
 
         statusPanel.Controls.Add(status);
         statusPanel.Controls.Add(retry);
@@ -172,6 +223,20 @@ internal sealed class ExpiryWindow : Form
     {
         CreateHandle();
         BeginInvoke(new EventHandler(StartDashboard), this, EventArgs.Empty);
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams parameters = base.CreateParams;
+            if (embedded != null)
+            {
+                parameters.Parent = embedded.Parent;
+                parameters.Style = (parameters.Style | EmbeddedHost.ChildStyle) & ~EmbeddedHost.PopupStyle;
+            }
+            return parameters;
+        }
     }
 
     internal void RequestActivation()
@@ -225,8 +290,9 @@ internal sealed class ExpiryWindow : Form
                 {
                     return;
                 }
+                ConfigureWebView(webView.CoreWebView2);
                 string release = typeof(Program).Assembly.GetName().Version.ToString();
-                string releaseMarker = Path.Combine(Path.GetDirectoryName(profile), "ui-version.txt");
+                string releaseMarker = Path.Combine(Path.GetDirectoryName(environment.UserDataFolder), "ui-version.txt");
                 if (!File.Exists(releaseMarker) || File.ReadAllText(releaseMarker) != release)
                 {
                     await webView.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
@@ -236,7 +302,6 @@ internal sealed class ExpiryWindow : Form
                     }
                     File.WriteAllText(releaseMarker, release);
                 }
-                ConfigureWebView(webView.CoreWebView2);
             }
             webView.CoreWebView2.Navigate(HostPolicy.DashboardUrl);
         }
@@ -326,7 +391,7 @@ internal sealed class ExpiryWindow : Form
             dashboardLoadedOnce = true;
             statusPanel.Visible = false;
             webView.Visible = true;
-            if (Visible)
+            if (embedded == null && Visible)
             {
                 webView.Focus();
             }
@@ -384,10 +449,17 @@ internal sealed class ExpiryWindow : Form
                 SendStartupState(core, message.Enabled);
                 break;
             case HostMessageKind.ShowWeekly:
-                RestoreWindow();
-                if (!ContainsFocus)
+                if (embedded != null)
                 {
-                    trayIcon.ShowBalloonTip(5000, Text, "목요일 유효기간 알림이 있습니다.", ToolTipIcon.Info);
+                    EmbeddedHost.Send("expiry-show-weekly");
+                }
+                else
+                {
+                    RestoreWindow();
+                    if (!ContainsFocus)
+                    {
+                        trayIcon.ShowBalloonTip(5000, Text, "목요일 유효기간 알림이 있습니다.", ToolTipIcon.Info);
+                    }
                 }
                 break;
         }
@@ -395,6 +467,11 @@ internal sealed class ExpiryWindow : Form
 
     private void SendStartupState(CoreWebView2 core, bool? requested)
     {
+        if (embedded != null)
+        {
+            core.PostWebMessageAsJson("{\"type\":\"expiry-startup\",\"enabled\":false,\"managedBy\":\"parent\"}");
+            return;
+        }
         bool failed = false;
         bool enabled = false;
         if (requested.HasValue)
@@ -462,6 +539,10 @@ internal sealed class ExpiryWindow : Form
     protected override void OnResize(EventArgs args)
     {
         base.OnResize(args);
+        if (embedded != null)
+        {
+            return;
+        }
         if (WindowState == FormWindowState.Minimized)
         {
             Hide();
@@ -482,8 +563,11 @@ internal sealed class ExpiryWindow : Form
     {
         if (disposing && !IsDisposed)
         {
-            trayIcon.Dispose();
-            trayMenu.Dispose();
+            if (trayIcon != null)
+            {
+                trayIcon.Dispose();
+                trayMenu.Dispose();
+            }
             player.Dispose();
             localCatalog.Dispose();
             clock.Dispose();
