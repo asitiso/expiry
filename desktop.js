@@ -378,6 +378,8 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
   const drugList = document.getElementById('drug-list');
   const settingsTab = document.getElementById('tab-settings');
   document.body.classList.add('expiry-desktop');
+  const headerTop = main.querySelector('.header-top');
+  headerTop.insertBefore(main.querySelector('.header > .tabs'), headerTop.querySelector('.header-right'));
   const loginHelp = document.createElement('p');
   loginHelp.className = 'desktop-login-help';
   loginHelp.textContent = '이 PC에서 한 번 입장하면 다음 실행부터 자동으로 입장합니다.';
@@ -385,7 +387,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
 
   const stylesheet = document.createElement('link');
   stylesheet.rel = 'stylesheet';
-  stylesheet.href = new URL('./desktop.css', import.meta.url).href;
+  stylesheet.href = new URL('./desktop.css?layout=inline-v1', import.meta.url).href;
   document.head.append(stylesheet);
 
   const scanner = document.createElement('section');
@@ -411,10 +413,10 @@ export function initDesktop({ onScan, setFilter, onOpen, onTeamFilter, formatThr
   dashboard.setAttribute('aria-labelledby', 'desktop-overview-title');
   dashboard.innerHTML = `
     <div class="desktop-overview-header">
-      <div><h2 id="desktop-overview-title">유효기간 현황</h2></div>
+      <h2 id="desktop-overview-title">유효기간 현황</h2>
+      ${teamButtons('desktop-dashboard-teams', '대시보드 팀')}
       <time class="desktop-today"></time>
     </div>
-    ${teamButtons('desktop-dashboard-teams', '대시보드 팀')}
     <p class="desktop-team-status" role="status" hidden></p>
     <button type="button" class="desktop-weekly-card" id="desktop-weekly-open" aria-haspopup="dialog"
       aria-controls="desktop-weekly-dialog">
