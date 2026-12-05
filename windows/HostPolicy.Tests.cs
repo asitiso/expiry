@@ -39,6 +39,11 @@ internal static class HostPolicyTests
         const string startupGet = "{\"type\":\"expiry-startup-get\"}";
         const string startupSet = "{\"type\":\"expiry-startup-set\",\"enabled\":true}";
         const string weekly = "{\"type\":\"expiry-show-weekly\"}";
+        const string stop = "{\"type\":\"expiry-alert-stop\"}";
+        HostMessage stopMessage = HostPolicy.ReadMessage(trusted, stop);
+        Assert(stopMessage != null && stopMessage.Kind == HostMessageKind.StopAlert, "trusted stop request accepted");
+        Assert(HostPolicy.ReadMessage(trusted, "{\"type\":\"expiry-alert-stop\",\"extra\":true}") == null, "stop rejects extra fields");
+        Assert(HostPolicy.ReadMessage("https://example.com/expiry/", stop) == null, "stop rejects an untrusted source");
         HostMessage alert = HostPolicy.ReadMessage(trusted, beep);
         Assert(alert != null && alert.Kind == HostMessageKind.Alert, "trusted beep accepted");
         Assert(alert.Sound == "beep" && Math.Abs(alert.Volume - 0.35) < 0.00001 && alert.Repeat == 1,
@@ -49,7 +54,7 @@ internal static class HostPolicyTests
         Assert(HostPolicy.ReadMessage(trusted, startupSet).Enabled, "startup enable accepted");
         Assert(!HostPolicy.ReadMessage(trusted, startupSet.Replace("true", "false")).Enabled, "startup opt-out accepted");
         Assert(HostPolicy.ReadMessage(trusted, weekly).Kind == HostMessageKind.ShowWeekly, "weekly foreground request accepted");
-        foreach (string valid in new[] { beep, startupGet, startupSet, weekly })
+        foreach (string valid in new[] { beep, startupGet, startupSet, weekly, stop })
         {
             Assert(HostPolicy.ReadMessage("https://asitiso.github.io/", valid) == null, "checks message source");
         }

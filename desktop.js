@@ -16,6 +16,7 @@ const EMPTY = [];
 const QUEUE_LIMIT = 5;
 const REPORT_PAGE_SIZE = 150;
 const SOUND_KEY = 'expiry_desktop_sound';
+const ALERT_ENABLED_KEY = 'expiry_desktop_alert_enabled';
 const DASHBOARD_TEAM_KEY = 'expiry_desktop_dashboard_team';
 const WEEKLY_TEAM_KEY = 'expiry_desktop_weekly_team';
 const WEEKLY_ALERT_KEY = 'expiry_desktop_weekly_alert';
@@ -188,6 +189,8 @@ function installSoundSettings(settingsTab, refresh) {
   panel.innerHTML = `
     <h2 id="desktop-sound-heading">주간 알림 설정</h2>
     <p>아래 설정은 이 PC에 자동으로 저장됩니다.</p>
+    <label class="desktop-alert-switch"><input type="checkbox" role="switch" id="desktop-alert-enabled"> 이 PC의 주간 알림</label>
+    <p id="desktop-alert-enabled-status" role="status"></p>
     <div class="desktop-sound-controls">
       <label>알림음
         <select id="desktop-sound">
@@ -218,6 +221,9 @@ function installSoundSettings(settingsTab, refresh) {
     </div>`;
   settingsTab.prepend(panel);
   const sound = panel.querySelector('#desktop-sound');
+  const alertEnabled = panel.querySelector('#desktop-alert-enabled');
+  const alertStatus = panel.querySelector('#desktop-alert-enabled-status');
+  alertEnabled.checked = readLocal(ALERT_ENABLED_KEY) !== false;
   const volume = panel.querySelector('#desktop-volume');
   const repeat = panel.querySelector('#desktop-repeat');
   const daily = panel.querySelector('#desktop-daily-count');
@@ -239,6 +245,7 @@ function installSoundSettings(settingsTab, refresh) {
   let timeInputs = [];
   daily.value = activeTimes.length;
   let audioContext;
+  const activeOscillators = new Set();
   let nativeReady = false;
   let startupTimer;
 
@@ -246,7 +253,10 @@ function installSoundSettings(settingsTab, refresh) {
     volumeOutput.value = volume.value + '%';
     volume.disabled = sound.value === 'off';
     repeat.disabled = volume.disabled;
-    preview.disabled = volume.disabled || Number(volume.value) === 0;
+    preview.disabled = !alertEnabled.checked || volume.disabled || Number(volume.value) === 0;
+    alertStatus.textContent = alertEnabled.checked
+      ? '켜짐 · 이 PC에서 주간 알림 팝업과 소리로 알립니다.'
+      : '꺼짐 · 이 PC의 자동 팝업과 소리를 멈춥니다. 주간 목록은 직접 열 수 있습니다.';
     hours.textContent = '저장된 알림 시간 · 목요일 ' + activeTimes.join(' · ') + ' (한국 시간)';
     message.textContent = '';
     if (save) writeLocal(SOUND_KEY, {
@@ -297,6 +307,7 @@ function installSoundSettings(settingsTab, refresh) {
     }
     audioContext ??= new AudioContext();
     if (audioContext.state === 'suspended') await audioContext.resume();
+    if (preview.disabled) return;
     const notes = CHIMES[sound.value];
     const spacing = notes.at(-1)[1] + notes.at(-1)[2] + .32;
     const start = audioContext.currentTime + .01;
@@ -311,11 +322,26 @@ function installSoundSettings(settingsTab, refresh) {
         gain.gain.exponentialRampToValueAtTime(Math.max(.0002, .23 * level), at + .016);
         gain.gain.exponentialRampToValueAtTime(.0001, at + duration);
         oscillator.connect(gain).connect(audioContext.destination);
+        activeOscillators.add(oscillator);
+        oscillator.onended = () => activeOscillators.delete(oscillator);
         oscillator.start(at);
         oscillator.stop(at + duration);
       }
     }
   }
+
+  alertEnabled.addEventListener('change', () => {
+    writeLocal(ALERT_ENABLED_KEY, alertEnabled.checked);
+    if (!alertEnabled.checked) {
+      POST({ type: 'expiry-alert-stop' });
+      for (const oscillator of activeOscillators) {
+        try { oscillator.stop(); } catch {}
+      }
+      activeOscillators.clear();
+    }
+    updateControls(false);
+    refresh();
+  });
 
   for (const control of [sound, repeat]) control.addEventListener('change', () => updateControls());
   daily.addEventListener('change', () => {
@@ -368,7 +394,8 @@ function installSoundSettings(settingsTab, refresh) {
   showTimes(activeTimes);
   updateControls(false);
   return { play, canPlay: () => nativeReady || Boolean(bridge && Number(repeat.value) === 1 && ['beep', 'chime', 'bell'].includes(sound.value))
-    || Boolean(navigator.userActivation?.hasBeenActive), enabled: () => !preview.disabled, times: () => activeTimes };
+    || Boolean(navigator.userActivation?.hasBeenActive), enabled: () => !preview.disabled,
+    notificationsEnabled: () => alertEnabled.checked, times: () => activeTimes };
 }
 
 export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, formatThreshold }) {
@@ -387,7 +414,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
 
   const stylesheet = document.createElement('link');
   stylesheet.rel = 'stylesheet';
-  stylesheet.href = new URL('./desktop.css?layout=print-v2', import.meta.url).href;
+  stylesheet.href = new URL('./desktop.css?layout=pc-alerts-v1', import.meta.url).href;
   document.head.append(stylesheet);
 
   const scanner = document.createElement('section');
@@ -487,7 +514,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
   });
   function openWeekly(scheduled = false) {
     if (!weeklyDialog.open || scheduled) {
-      weeklyScope.show(scheduled ? 'all' : undefined);
+      weeklyScope.show();
       weeklyLimit = REPORT_PAGE_SIZE;
       weeklyScroll.scrollTop = 0;
     }
@@ -626,7 +653,8 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     const persisted = readLocal(WEEKLY_ALERT_KEY);
     const previousDelivery = persisted ?? lastDelivery;
     const alert = weeklyAlert(now, schedule, times, previousDelivery);
-    weeklyTimer = setTimeout(refreshWeekly, Math.max(100, alert.nextAt - now + 20));
+    const alertsEnabled = audio.notificationsEnabled();
+    if (alertsEnabled) weeklyTimer = setTimeout(refreshWeekly, Math.max(100, alert.nextAt - now + 20));
     const { team, entries, ready, loaded, otherEntries, otherReady, otherUnavailable } = currentTeamData;
     const acrossTeams = Object.hasOwn(TEAM_NAMES, team);
     const dateText = schedule.date.replaceAll('-', '.') + ' ' + times[0] + ' 기준';
@@ -655,13 +683,16 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
       cachedWeeklyReport = { date: schedule.date, dueAt: schedule.dueAt, team, entries, otherEntries, rows, byTeam };
     }
     const { rows } = cachedWeeklyReport;
-    if (activeWeeklyReport?.source !== cachedWeeklyReport || activeWeeklyReport.ready !== isReady) {
-      activeWeeklyReport = { source: cachedWeeklyReport, ...cachedWeeklyReport, ready: isReady };
+    if (activeWeeklyReport?.source !== cachedWeeklyReport || activeWeeklyReport.ready !== isReady
+      || activeWeeklyReport.alertsEnabled !== alertsEnabled) {
+      activeWeeklyReport = { source: cachedWeeklyReport, ...cachedWeeklyReport, ready: isReady, alertsEnabled };
       weeklySummary.textContent = weeklyDate.textContent + ' · ' + rows.length.toLocaleString('ko-KR') + '개'
-        + (isReady ? '' : ' · 저장된 기록');
+        + (isReady ? '' : ' · 저장된 기록') + (alertsEnabled ? '' : ' · 알림 꺼짐');
       mountWeeklyTable();
     }
-    if (!isReady || !rows.length || alert.slot === null) return;
+    const notificationScope = weeklyScope.get();
+    const alertRows = notificationScope === 'all' ? rows : cachedWeeklyReport.byTeam[notificationScope] ?? EMPTY;
+    if (!alertsEnabled || !isReady || !alertRows.length || alert.slot === null) return;
     waitingForGesture = audio.enabled() && !audio.canPlay();
     if (waitingForGesture) return;
 
@@ -669,7 +700,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     writeLocal(WEEKLY_ALERT_KEY, lastDelivery);
     const currentIds = history[schedule.date];
     const notifiedIds = new Set(Array.isArray(currentIds) ? currentIds : EMPTY);
-    for (const row of rows) notifiedIds.add(row.key);
+    for (const row of alertRows) notifiedIds.add(row.key);
     const nextHistory = { [schedule.date]: [...notifiedIds] };
     if (Array.isArray(previousIds)) nextHistory[schedule.previousDate] = previousIds;
     weeklyHistory.set(storageKey, nextHistory);
