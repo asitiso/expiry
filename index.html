@@ -83,7 +83,7 @@
   .drug-name { font-size: 14px; font-weight: 500; color: var(--text); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drug-controls { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
   .badge { font-size: 10px; padding: 2px 7px; border-radius: var(--radius); font-weight: 500; flex-shrink: 0; }
-  .pin-toggle { display: flex; align-items: center; gap: 3px; cursor: pointer; flex-shrink: 0; user-select: none; }
+  .pin-toggle { display: flex; align-items: center; gap: 3px; cursor: pointer; flex-shrink: 0; user-select: none; border: 0; background: none; padding: 0; font: inherit; }
   .pin-toggle-label { font-size: 10px; color: var(--text3); }
   .pin-toggle.active .pin-toggle-label { color: var(--text2); font-weight: 500; }
   .pin-switch { width: 26px; height: 15px; border-radius: 10px; background: var(--bg3); border: 0.5px solid var(--border); position: relative; transition: background 0.15s; flex-shrink: 0; }
@@ -175,6 +175,22 @@
   .modal { background: var(--bg); border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 20px 16px 32px; width: 100%; max-width: 480px; max-height: 85dvh; overflow-y: auto; }
   .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
   .modal-title { font-size: 16px; font-weight: 500; }
+  .drug-detail-open { border: 0; background: none; padding: 0; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+  .drug-card[data-drug-id] { cursor: pointer; }
+  .drug-detail-dialog { margin: auto; border: .5px solid var(--border); border-radius: var(--radius-lg); }
+  .drug-detail-dialog::backdrop { background: rgba(0,0,0,.45); }
+  .drug-detail-fields { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 10px 16px; margin-bottom: 16px; font-size: 14px; }
+  .drug-detail-fields dt { color: var(--text2); }
+  .drug-detail-fields dd { margin: 0; overflow-wrap: anywhere; }
+  .drug-detail-dialog .btn-row { flex-wrap: wrap; }
+  .drug-delete-button { color: #a1262c; border-color: #a1262c; }
+  #edit-team { margin-bottom: 12px; color: var(--text2); font-size: 13px; }
+  #edit-feedback, #drug-detail-feedback { color: #a1262c; margin-bottom: 8px; font-size: 13px; }
+  @media (min-width: 700px) {
+    .modal-overlay { align-items: center; }
+    .modal-overlay .modal { border-radius: var(--radius-lg); }
+    .drug-detail-dialog { max-width: 600px; }
+  }
 
   @keyframes spin { to { transform: rotate(360deg); } }
   .spin { display: inline-block; animation: spin 1s linear infinite; }
@@ -396,36 +412,52 @@
   </button>
 </dialog>
 
+<dialog class="modal drug-detail-dialog" id="drug-detail-dialog" aria-labelledby="drug-detail-title">
+  <div class="modal-header">
+    <h2 class="modal-title" id="drug-detail-title">품목 상세</h2>
+    <button type="button" class="icon-btn" id="drug-detail-close" aria-label="상세 닫기" autofocus><i class="ti ti-x"></i></button>
+  </div>
+  <dl class="drug-detail-fields" id="drug-detail-fields"></dl>
+  <p id="drug-detail-feedback" role="status"></p>
+  <div class="btn-row">
+    <button type="button" class="btn drug-delete-button" id="drug-detail-delete">삭제</button>
+    <button type="button" class="btn" id="drug-detail-dismiss">닫기</button>
+    <button type="button" class="btn btn-primary" id="drug-detail-edit">수정</button>
+  </div>
+</dialog>
+
 <!-- 수정 모달 -->
 <div class="modal-overlay" id="edit-modal" onclick="closeModal(event)">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-title">
     <div class="modal-header">
-      <div class="modal-title">약품 정보 수정</div>
-      <button class="icon-btn" onclick="closeEditModal()"><i class="ti ti-x"></i></button>
+      <div class="modal-title" id="edit-title">약품 정보 수정</div>
+      <button class="icon-btn" onclick="closeEditModal()" aria-label="수정 닫기"><i class="ti ti-x"></i></button>
     </div>
+    <p id="edit-team"></p>
     <div class="form-row">
-      <label>약품명 *</label>
+      <label for="edit-name">약품명 *</label>
       <input type="text" id="edit-name">
     </div>
     <div class="form-row">
-      <label>유효기간 *</label>
-      <input type="date" id="edit-exp">
+      <label for="edit-exp">유효기간 *</label>
+      <input type="text" id="edit-exp" inputmode="numeric" placeholder="예) 20271231">
     </div>
     <div class="form-row">
       <label for="edit-lot">제조번호</label>
       <input type="text" id="edit-lot" maxlength="40" spellcheck="false">
     </div>
     <div class="form-row">
-      <label>보관 위치</label>
+      <label for="edit-loc">보관 위치</label>
       <input type="text" id="edit-loc">
     </div>
     <div class="form-row">
-      <label>수량</label>
+      <label for="edit-qty">수량</label>
       <input type="text" id="edit-qty">
     </div>
+    <p id="edit-feedback" role="status"></p>
     <div class="btn-row" style="margin-top:8px;">
-      <button class="btn" onclick="closeEditModal()"><i class="ti ti-x"></i> 취소</button>
-      <button class="btn btn-primary" onclick="saveEdit()"><i class="ti ti-check"></i> 저장</button>
+      <button class="btn" id="edit-cancel" onclick="closeEditModal()">취소</button>
+      <button class="btn btn-primary" id="edit-save" onclick="saveEdit()"><i class="ti ti-check"></i> 저장</button>
     </div>
   </div>
 </div>
@@ -472,7 +504,11 @@ let drugs = [];
 let currentFilter = 'all';
 let expiryRefreshTimer;
 let dismissedExpiryNotice = '';
-let editingId = null;
+let editingDrug = null;
+let detailDrug = null;
+const deletingDrugs = new Set();
+const savingDrugs = new Set();
+const pendingSaveMessage = '서버에 저장 중입니다. 창을 닫아도 저장은 계속됩니다.';
 let scannedGtin = '';
 let desktop = null;
 let thresholdSettings = null;
@@ -601,6 +637,8 @@ function enterApp() {
 }
 
 function logout() {
+  document.getElementById('drug-detail-dialog').close();
+  closeEditModal();
   if (unsubscribe) { unsubscribe(); unsubscribe = null; }
   if (unsubscribeTeamDoc) { unsubscribeTeamDoc(); unsubscribeTeamDoc = null; }
   if (unsubscribeOtherTeam) { unsubscribeOtherTeam(); unsubscribeOtherTeam = null; }
@@ -817,6 +855,7 @@ function getExpiryEntries(records, today, team) {
 
 function renderList() {
   const today = getKoreanToday();
+  refreshDrugDetails();
   let entries = getExpiryEntries(drugs, today, currentTeam);
   if (desktop && currentTeam) {
     entries = desktop.render(entries, {
@@ -850,7 +889,7 @@ function renderList() {
     return;
   }
   container.innerHTML = filtered.slice(0, limit).map(({ drug, team, days, status: st }) => {
-    const canEdit = team === currentTeam;
+    const canEdit = canManageDrugTeam(team);
     const teamName = desktop ? desktop.teamName(team) : '';
     const badgeText = { danger: '긴급', warn: '주의', ok: '양호', expired: '만료', later: '양호 기간 초과', unknown: '확인 필요' }[st];
     const daysText = st === 'unknown' ? '날짜 확인 필요' : days < 0 ? '만료됨' : days === 0 ? '오늘 만료' : days + '일 남음';
@@ -864,16 +903,16 @@ function renderList() {
     const subrow = subParts.map((p,i) => (i>0 ? '<span class="sep">·</span>' : '') + p).join('');
     const isPinned = !!drug.pinned;
     return [
-      '<div class="drug-card' + (isPinned ? ' pinned' : '') + '">',
+      '<div class="drug-card' + (isPinned ? ' pinned' : '') + '" data-drug-id="' + esc(drug.id) + '" data-drug-team="' + esc(team) + '">',
         '<div class="drug-header">',
-          '<div class="drug-name">' + esc(drug.name) + '</div>',
+          '<button type="button" class="drug-name drug-detail-open" data-drug-action="detail" aria-label="' + esc(drug.name) + ' 상세">' + esc(drug.name) + '</button>',
           '<div class="drug-controls">',
             teamName ? '<span class="desktop-drug-team">' + esc(teamName) + '</span>' : '',
-            canEdit ? '<div class="pin-toggle' + (isPinned ? ' active' : '') + '" onclick="togglePin(\'' + drug.id + '\',' + (!isPinned) + ',event)">'
-              + '<span class="pin-toggle-label">먼저</span><span class="pin-switch"></span></div>' : '',
+            canEdit ? '<button type="button" class="pin-toggle' + (isPinned ? ' active' : '') + '" data-drug-action="pin" aria-label="' + esc(drug.name) + ' 먼저" aria-pressed="' + isPinned + '">'
+              + '<span class="pin-toggle-label">먼저</span><span class="pin-switch"></span></button>' : '',
             '<span class="badge badge-' + st + '">' + badgeText + '</span>',
-            canEdit ? '<button class="icon-btn" onclick="openEditModal(\'' + drug.id + '\',event)"><i class="ti ti-pencil"></i></button>' : '',
-            canEdit ? '<button class="icon-btn del" onclick="deleteDrug(\'' + drug.id + '\',event)"><i class="ti ti-x"></i></button>' : '',
+            canEdit ? '<button class="icon-btn" data-drug-action="edit" aria-label="' + esc(drug.name) + ' 수정"><i class="ti ti-pencil"></i></button>' : '',
+            canEdit ? '<button class="icon-btn del" data-drug-action="delete" aria-label="' + esc(drug.name) + ' 삭제"><i class="ti ti-x"></i></button>' : '',
           '</div>',
         '</div>',
         '<div class="drug-subrow">' + subrow + '</div>',
@@ -883,10 +922,31 @@ function renderList() {
 }
 window.renderList = renderList;
 
-async function togglePin(id, value, e) {
-  e.stopPropagation();
+document.getElementById('drug-list').addEventListener('click', event => {
+  const card = event.target.closest('.drug-card[data-drug-id]');
+  if (!card) return;
+  const { drugId: id, drugTeam: team } = card.dataset;
+  const action = event.target.closest('[data-drug-action]');
+  if (action?.dataset.drugAction === 'pin') togglePin(id, action.getAttribute('aria-pressed') !== 'true', event, team);
+  else if (action?.dataset.drugAction === 'edit') openEditModal(id, event, team);
+  else if (action?.dataset.drugAction === 'delete') deleteDrug(id, event, team);
+  else openDrugDetail(id, event, team);
+});
+
+function canManageDrugTeam(team) {
+  return Boolean(currentTeam) && (team === currentTeam || Boolean(desktop && [currentTeam, team].every(code => SHARED_OCR_TEAMS.includes(code))));
+}
+
+function findDrug(id, team) {
+  if (!canManageDrugTeam(team)) return null;
+  return (team === currentTeam ? drugs : team === otherTeam ? otherDrugs : null)?.find(drug => drug.id === id) || null;
+}
+
+async function togglePin(id, value, e, team = currentTeam) {
+  e?.stopPropagation();
+  if (!findDrug(id, team)) return;
   try {
-    await updateDoc(doc(db, 'teams', currentTeam, 'drugs', id), { pinned: value });
+    await updateDoc(doc(db, 'teams', team, 'drugs', id), { pinned: value });
   } catch(err) { alert('변경 실패: ' + err.message); }
 }
 window.togglePin = togglePin;
@@ -960,48 +1020,171 @@ async function addDrug() {
 }
 window.addDrug = addDrug;
 
-async function deleteDrug(id, e) {
-  e.stopPropagation();
-  if (!confirm('삭제하시겠습니까?')) return;
-  try { await deleteDoc(doc(db, 'teams', currentTeam, 'drugs', id)); } catch(e) { alert('삭제 실패: ' + e.message); }
+const drugDetailDialog = document.getElementById('drug-detail-dialog');
+const detailEditButton = document.getElementById('drug-detail-edit');
+const detailDeleteButton = document.getElementById('drug-detail-delete');
+const editExpiryInput = document.getElementById('edit-exp');
+editExpiryInput.addEventListener('input', () => { editExpiryInput.value = editExpiryInput.value.replace(/\D/g, ''); });
+drugDetailDialog.addEventListener('close', () => { detailDrug = null; });
+document.getElementById('drug-detail-close').addEventListener('click', () => drugDetailDialog.close());
+document.getElementById('drug-detail-dismiss').addEventListener('click', () => drugDetailDialog.close());
+detailEditButton.addEventListener('click', event => {
+  if (detailDrug) openEditModal(detailDrug.id, event, detailDrug.team);
+});
+detailDeleteButton.addEventListener('click', event => {
+  if (detailDrug) deleteDrug(detailDrug.id, event, detailDrug.team);
+});
+
+function refreshDrugDetails() {
+  if (!detailDrug) return;
+  const { id, team } = detailDrug;
+  const drug = findDrug(id, team);
+  if (!drug) { drugDetailDialog.close(); return; }
+  const today = getKoreanToday();
+  const expiry = parseExpiryDate(drug.exp);
+  const days = expiry ? (expiry - today) / DAY_MS : Infinity;
+  const status = classifyExpiry(days, expiryLimits(today, teamThresholdsFor(team)));
+  const names = { danger: '긴급', warn: '주의', ok: '양호', expired: '만료', later: '양호 기간 초과', unknown: '확인 필요' };
+  const remaining = !Number.isFinite(days) ? '확인 필요' : days < 0 ? Math.abs(days) + '일 경과' : days === 0 ? '오늘 만료' : days + '일 남음';
+  const values = [
+    ['품목명', drug.name], ['분류', desktop ? desktop.teamName(team) : team],
+    ['상태', names[status] + ' · ' + remaining], ['유효기간', expiry ? drug.exp : '확인 필요'],
+    ['제조번호', drug.lot], ['보관 위치', drug.loc], ['수량', drug.qty]
+  ];
+  if (drug.gtin) values.push(['바코드', drug.gtin]);
+  if (drug.addedBy) values.push(['등록자', drug.addedBy]);
+  if (drug.editedBy) values.push(['최근 수정자', drug.editedBy]);
+  const fields = document.getElementById('drug-detail-fields');
+  fields.replaceChildren();
+  for (const [label, value] of values) {
+    const term = document.createElement('dt');
+    const definition = document.createElement('dd');
+    term.textContent = label;
+    definition.textContent = value || '미입력';
+    fields.append(term, definition);
+  }
+  const key = JSON.stringify([team, id]);
+  const saving = savingDrugs.has(key);
+  const busy = deletingDrugs.has(key) || saving;
+  detailEditButton.disabled = busy;
+  detailDeleteButton.disabled = busy;
+  const feedback = document.getElementById('drug-detail-feedback');
+  if (saving) feedback.textContent = pendingSaveMessage;
+  else if (feedback.textContent === pendingSaveMessage) feedback.textContent = '';
+}
+
+function openDrugDetail(id, event, team = currentTeam) {
+  event?.stopPropagation();
+  if (!findDrug(id, team)) return;
+  detailDrug = { id, team };
+  document.getElementById('drug-detail-feedback').textContent = '';
+  refreshDrugDetails();
+  if (!drugDetailDialog.open) drugDetailDialog.showModal();
+}
+window.openDrugDetail = openDrugDetail;
+
+async function deleteDrug(id, event, team = currentTeam) {
+  event?.stopPropagation();
+  const drug = findDrug(id, team);
+  const key = JSON.stringify([team, id]);
+  const teamLabel = desktop ? desktop.teamName(team) : team;
+  if (savingDrugs.has(key)) { alert(pendingSaveMessage); return; }
+  if (!drug || deletingDrugs.has(key) || !confirm(teamLabel + ' · “' + drug.name + '” 품목을 삭제하시겠습니까?')) return;
+  if (!findDrug(id, team)) return;
+  deletingDrugs.add(key);
+  refreshDrugDetails();
+  try {
+    await deleteDoc(doc(db, 'teams', team, 'drugs', id));
+    if (detailDrug?.id === id && detailDrug.team === team) drugDetailDialog.close();
+  } catch (error) {
+    const message = '삭제 실패: ' + error.message;
+    if (detailDrug?.id === id && detailDrug.team === team) document.getElementById('drug-detail-feedback').textContent = message;
+    else alert(message);
+  } finally {
+    deletingDrugs.delete(key);
+    refreshDrugDetails();
+  }
 }
 window.deleteDrug = deleteDrug;
 
-function openEditModal(id, e) {
-  e?.stopPropagation();
-  const drug = drugs.find(d => d.id === id);
+function setEditBusy(busy) {
+  document.querySelectorAll('#edit-modal input').forEach(field => { field.disabled = busy; });
+  document.getElementById('edit-save').disabled = busy;
+  document.getElementById('edit-cancel').textContent = busy ? '닫기' : '취소';
+}
+
+function openEditModal(id, event, team = currentTeam) {
+  event?.stopPropagation();
+  if (editingDrug?.busy) return;
+  const drug = findDrug(id, team);
   if (!drug) return;
-  editingId = id;
+  if (savingDrugs.has(JSON.stringify([team, id]))) {
+    if (drugDetailDialog.open) refreshDrugDetails();
+    else alert(pendingSaveMessage);
+    return;
+  }
+  if (drugDetailDialog.open) drugDetailDialog.close();
+  editingDrug = { id, team, sessionTeam: currentTeam, user: currentUser, busy: false };
+  setEditBusy(false);
+  document.getElementById('edit-team').textContent = desktop ? desktop.teamName(team) : team;
+  document.getElementById('edit-feedback').textContent = '';
   document.getElementById('edit-name').value = drug.name || '';
-  document.getElementById('edit-exp').value = drug.exp || '';
+  editExpiryInput.value = (drug.exp || '').replace(/\D/g, '');
   document.getElementById('edit-lot').value = drug.lot || '';
   document.getElementById('edit-loc').value = drug.loc || '';
   document.getElementById('edit-qty').value = drug.qty || '';
   document.getElementById('edit-modal').classList.add('open');
+  document.getElementById('edit-name').focus();
 }
 window.openEditModal = openEditModal;
 
-function closeEditModal() { document.getElementById('edit-modal').classList.remove('open'); editingId = null; }
+function closeEditModal() {
+  document.getElementById('edit-modal').classList.remove('open');
+  editingDrug = null;
+  setEditBusy(false);
+}
 window.closeEditModal = closeEditModal;
-
-function closeModal(e) { if (e.target === document.getElementById('edit-modal')) closeEditModal(); }
+function closeModal(event) { if (event.target === document.getElementById('edit-modal')) closeEditModal(); }
 window.closeModal = closeModal;
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && editingDrug) { event.preventDefault(); closeEditModal(); }
+});
 
 async function saveEdit() {
+  const target = editingDrug;
+  if (!target || target.busy) return;
+  const feedback = document.getElementById('edit-feedback');
   const name = document.getElementById('edit-name').value.trim();
-  const exp = document.getElementById('edit-exp').value;
-  if (!name || !exp) { alert('약품명과 유효기간은 필수입니다.'); return; }
+  const digits = editExpiryInput.value.replace(/\D/g, '');
+  const exp = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+  if (!name || !parseExpiryDate(exp)) { feedback.textContent = '약품명과 올바른 유효기간을 입력해주세요. 예) 20271231'; return; }
+  if (!findDrug(target.id, target.team)) { feedback.textContent = '품목을 확인할 수 없습니다. 창을 닫고 목록을 다시 확인해주세요.'; return; }
+  target.busy = true;
+  const key = JSON.stringify([target.team, target.id]);
+  savingDrugs.add(key);
+  setEditBusy(true);
+  feedback.textContent = pendingSaveMessage;
   try {
-    await updateDoc(doc(db, 'teams', currentTeam, 'drugs', editingId), {
+    await updateDoc(doc(db, 'teams', target.team, 'drugs', target.id), {
       name, exp,
       lot: document.getElementById('edit-lot').value.trim(),
       loc: document.getElementById('edit-loc').value.trim(),
       qty: document.getElementById('edit-qty').value.trim(),
-      editedBy: currentUser,
+      editedBy: target.user,
       editedAt: new Date().toISOString()
     });
-    closeEditModal();
-  } catch(e) { alert('수정 실패: ' + e.message); }
+    if (editingDrug === target) closeEditModal();
+  } catch (error) {
+    if (editingDrug === target) feedback.textContent = '수정 실패: ' + error.message;
+    else if (currentTeam === target.sessionTeam && currentUser === target.user) {
+      alert((desktop ? desktop.teamName(target.team) : target.team) + ' · ' + name + ' 수정 실패: ' + error.message);
+    }
+  } finally {
+    target.busy = false;
+    savingDrugs.delete(key);
+    if (!editingDrug || editingDrug === target) setEditBusy(false);
+    refreshDrugDetails();
+  }
 }
 window.saveEdit = saveEdit;
 
@@ -1469,7 +1652,7 @@ if (desktopMode) {
         renderList();
         printExpiryList({ rows: sortedList?.rows || [], today: getKoreanToday().toISOString().slice(0, 10), ...labels });
       },
-      onOpen: openEditModal,
+      onOpen: openDrugDetail,
       formatThreshold,
       onTeamFilter: () => {
         desktopVisibleRows = desktopPageSize;

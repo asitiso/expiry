@@ -108,7 +108,7 @@ function queueMarkup(status, title, hasAction) {
     <table hidden>
       <thead><tr>
         <th scope="col">품목</th><th scope="col">보관 위치</th><th scope="col">유효기간</th>
-        ${hasAction ? '<th scope="col"><span class="desktop-visually-hidden">편집</span></th>' : ''}
+        ${hasAction ? '<th scope="col"><span class="desktop-visually-hidden">상세</span></th>' : ''}
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -122,15 +122,15 @@ function addTextCell(row, text, className) {
   return cell;
 }
 
-function addEditCell(row, drug, onOpen) {
+function addDetailCell(row, drug, onOpen, team) {
   const cell = row.insertCell();
   if (!onOpen) return;
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'desktop-row-action';
-  button.textContent = '수정';
-  button.setAttribute('aria-label', (drug.name || '이름 미입력') + ' 수정');
-  button.addEventListener('click', event => onOpen(drug.id, event));
+  button.textContent = '상세';
+  button.setAttribute('aria-label', (drug.name || '이름 미입력') + ' 상세');
+  button.addEventListener('click', event => onOpen(drug.id, event, team));
   cell.append(button);
 }
 
@@ -156,7 +156,7 @@ function renderQueue(queue, rows, currentTeam, onOpen) {
     const remaining = document.createElement('strong');
     remaining.textContent = days === 0 ? '오늘 만료' : days + '일 남음';
     dateCell.append(remaining);
-    if (onOpen) addEditCell(row, drug, team === currentTeam ? onOpen : null);
+    if (onOpen) addDetailCell(row, drug, onOpen, team);
   }
 }
 
@@ -174,7 +174,7 @@ function renderWeeklyTable(body, rows, team, onOpen) {
     dateCell.append(remaining);
     const badge = addTextCell(row, label, label ? 'desktop-weekly-annotation' : '');
     if (expired) badge.classList.add('desktop-weekly-expired');
-    if (onOpen) addEditCell(row, drug, rowTeam === team ? onOpen : null);
+    if (onOpen) addDetailCell(row, drug, onOpen, rowTeam);
     content.append(row);
   }
   body.replaceChildren(content);
@@ -458,7 +458,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
         <thead><tr>
           <th scope="col">팀</th><th scope="col">품목</th><th scope="col">보관 위치</th>
           <th scope="col">유효기간</th><th scope="col">지난주 이력</th>
-          ${onOpen ? '<th scope="col"><span class="desktop-visually-hidden">편집</span></th>' : ''}
+          ${onOpen ? '<th scope="col"><span class="desktop-visually-hidden">상세</span></th>' : ''}
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -496,9 +496,9 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
   }
   weeklyButton.addEventListener('click', () => openWeekly());
   main.append(weeklyDialog);
-  const openWeeklyDrug = onOpen && ((id, event) => {
+  const openWeeklyDrug = onOpen && ((id, event, team) => {
     weeklyDialog.close();
-    onOpen(id, event);
+    onOpen(id, event, team);
   });
   const counts = dashboard.querySelectorAll('.desktop-count');
   const queues = dashboard.querySelectorAll('.desktop-queue');
