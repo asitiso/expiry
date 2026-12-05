@@ -1481,7 +1481,9 @@ if (desktopMode) {
         if (!currentTeam || (currentTeam !== team && ![currentTeam, team].every(code => SHARED_OCR_TEAMS.includes(code)))) {
           throw new Error('팀을 확인해 주세요.');
         }
+        const savingTeam = currentTeam;
         await updateDoc(doc(db, 'teams', team), { expiryThresholds });
+        if (currentTeam === savingTeam) syncExpiryThresholds(team, expiryThresholds);
       }
     });
     document.getElementById('team-threshold-summary').hidden = true;
