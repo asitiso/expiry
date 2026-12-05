@@ -225,6 +225,17 @@ internal sealed class ExpiryWindow : Form
                 {
                     return;
                 }
+                string release = typeof(Program).Assembly.GetName().Version.ToString();
+                string releaseMarker = Path.Combine(Path.GetDirectoryName(profile), "ui-version.txt");
+                if (!File.Exists(releaseMarker) || File.ReadAllText(releaseMarker) != release)
+                {
+                    await webView.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+                    if (IsDisposed)
+                    {
+                        return;
+                    }
+                    File.WriteAllText(releaseMarker, release);
+                }
                 ConfigureWebView(webView.CoreWebView2);
             }
             webView.CoreWebView2.Navigate(HostPolicy.DashboardUrl);
