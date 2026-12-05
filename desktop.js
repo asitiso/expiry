@@ -387,7 +387,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
 
   const stylesheet = document.createElement('link');
   stylesheet.rel = 'stylesheet';
-  stylesheet.href = new URL('./desktop.css?layout=print-v1', import.meta.url).href;
+  stylesheet.href = new URL('./desktop.css?layout=print-v2', import.meta.url).href;
   document.head.append(stylesheet);
 
   const scanner = document.createElement('section');
