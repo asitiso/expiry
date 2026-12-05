@@ -59,14 +59,15 @@
   padding-inline: clamp(16px, 3vw, 46px);
 }
 
-.expiry-desktop #main-app .header-top { min-height: 42px; margin-bottom: 2px; }
+.expiry-desktop #main-app .header-top { min-height: 46px; margin-bottom: 0; gap: 0 20px; }
 .expiry-desktop #main-app .header-title { font-size: 19px; font-weight: 700; }
-.expiry-desktop #main-app .header-right { flex-wrap: wrap; }
+.expiry-desktop #main-app .header-right { flex-wrap: wrap; margin-inline-start: auto; }
 .expiry-desktop #main-app .team-badge,
 .expiry-desktop #main-app .user-badge { font-size: 13px; color: var(--desktop-muted); }
 .expiry-desktop #main-app .user-badge { overflow-wrap: anywhere; }
 .expiry-desktop #main-app .header-right .icon-btn { width: 32px; height: 32px; }
 .expiry-desktop #main-app .tabs { background: none; border-radius: 0; gap: 22px; padding-block: 0; }
+.expiry-desktop #main-app .header-top .tabs { width: auto; margin: 0; padding: 0; gap: 8px; }
 .expiry-desktop #main-app .tab {
   flex: 0 1 auto;
   min-width: 86px;
@@ -171,11 +172,11 @@
 .desktop-threshold-feedback[data-kind="error"] { color: var(--desktop-danger); }
 .desktop-threshold-feedback[data-kind="success"] { color: var(--desktop-accent); }
 
-.desktop-overview-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 5px 14px; margin: 2px 0 7px; }
+.desktop-overview-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 2px 0 7px; }
 .desktop-overview-header h2 { font-size: clamp(23px, 2.15vw, 31px); line-height: 1.2; font-weight: 750; }
 .desktop-overview-header p, .desktop-today { color: var(--desktop-muted); font-size: 13px; }
 .desktop-overview-header p { margin-top: 4px; font-weight: 700; }
-.desktop-today { font-variant-numeric: tabular-nums; }
+.desktop-today { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .desktop-counts { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
 .desktop-tone-danger { --desktop-status: var(--desktop-danger); --desktop-status-bg: var(--desktop-danger-bg); }
 .desktop-tone-warn { --desktop-status: var(--desktop-warn); --desktop-status-bg: var(--desktop-warn-bg); }
@@ -293,6 +294,11 @@
 @media (max-width: 860px) {
   .desktop-queues { grid-template-columns: minmax(0, 1fr); }
   .desktop-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 700px) {
+  .expiry-desktop #main-app .header-top { flex-wrap: wrap; gap: 2px 12px; padding-block: 4px; }
+  .expiry-desktop #main-app .header-top .tabs { order: 1; flex-basis: 100%; }
 }
 
 @media (max-width: 490px) {
