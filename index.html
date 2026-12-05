@@ -1462,9 +1462,13 @@ document.getElementById('today-date') && (document.getElementById('today-date').
 // ─── 자동 로그인 ───
 if (desktopMode) {
   try {
-    const { initDesktop } = await import('./desktop.js');
+    const [{ initDesktop }, { printExpiryList }] = await Promise.all([import('./desktop.js'), import('./expiry-print.mjs')]);
     desktop = initDesktop({
       onScan: scanBarcodeText,
+      onPrint: labels => {
+        renderList();
+        printExpiryList({ rows: sortedList?.rows || [], today: getKoreanToday().toISOString().slice(0, 10), ...labels });
+      },
       onOpen: openEditModal,
       formatThreshold,
       onTeamFilter: () => {

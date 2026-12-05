@@ -32,7 +32,7 @@ export const updateDoc=async(ref,value)=>{
 export const onSnapshot=(ref,opts,next)=>{
  const cb=typeof opts==='function'?opts:next;
  if(ref.length===2){listeners.set(ref[1],cb);cb({data:()=>teams[ref[1]]});}
- else cb({docs:[{id:'soon',data:()=>({name:ref[1]+' 10일 품목',exp:'2026-12-15'})},{id:'later',data:()=>({name:ref[1]+' 4개월 품목',exp:'2027-04-05'})}],metadata:{fromCache:false,hasPendingWrites:false}});
+ else cb({docs:location.search.includes('many=1') ? Array.from({length:175},(_,i)=>({id:'item-'+i,data:()=>({name:ref[1]+' 긴급 '+i,exp:'2026-12-06',loc:'A1',qty:'1통',lot:'LOT-001'})})) : [{id:'soon',data:()=>({name:ref[1]+' 10일 품목',exp:'2026-12-15'})},{id:'later',data:()=>({name:ref[1]+' 4개월 품목',exp:'2027-04-05'})}],metadata:{fromCache:false,hasPendingWrites:false}});
  return ()=>{};
 };`;
 
@@ -129,6 +129,39 @@ export const onSnapshot=(ref,opts,next)=>{
     assert.equal(await card('Q2').locator('[name="okAmount"]').inputValue(), '12');
     assert.deepEqual(errors, []);
     console.log('PASS remote criteria refresh totals, preserve drafts, and restore saved units on restart.');
+
+    await page.evaluate(() => { window.print = () => { window.printCalls = (window.printCalls || 0) + 1; }; });
+    await tab('list');
+    await page.locator('.desktop-count[data-desktop-filter="danger"]').click();
+    await page.getByRole('button', { name: '목록 인쇄' }).click();
+    assert.equal(await page.locator('#expiry-print-report tbody tr').count(), 1);
+    assert.match(await page.locator('#expiry-print-report').textContent(), /긴급/);
+    assert.match(await page.locator('#expiry-print-report').textContent(), /Q2 10일 품목/);
+    assert.doesNotMatch(await page.locator('#expiry-print-report').textContent(), /4개월 품목/);
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('#expiry-print-report').count(), 0);
+    console.log('PASS printing uses the selected urgent filter and cleans up after cancel or print.');
+
+    await page.goto(origin + appPath + '?desktop=1&many=1');
+    await page.locator('.desktop-count').first().waitFor();
+    await page.evaluate(() => { window.print = () => { window.printCalls = (window.printCalls || 0) + 1; }; });
+    await page.locator('.desktop-count[data-desktop-filter="danger"]').click();
+    assert.ok(await page.locator('#drug-list .drug-card').count() < 350, 'The screen should still be paginated.');
+    await page.getByRole('button', { name: '목록 인쇄' }).click();
+    assert.equal(await page.locator('#expiry-print-report tbody tr').count(), 350);
+    assert.match(await page.locator('#expiry-print-report').textContent(), /LOT-001/);
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.locator('#main-app').isVisible(), false);
+    assert.equal(await page.locator('#expiry-print-report').isVisible(), true);
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await page.locator('#desktop-dashboard-teams [data-team="Q1"]').click();
+    await page.getByRole('button', { name: '목록 인쇄' }).click();
+    assert.equal(await page.locator('#expiry-print-report tbody tr').count(), 175);
+    assert.doesNotMatch(await page.locator('#expiry-print-report').textContent(), /일반약/);
+    assert.equal(await page.evaluate(() => window.printCalls), 2);
+    assert.deepEqual(errors, []);
+    console.log('PASS print includes all filtered rows beyond pagination and respects the dispensing-team filter.');
   } finally {
     await browser.close();
   }

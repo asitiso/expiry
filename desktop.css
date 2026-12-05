@@ -283,6 +283,8 @@
 .desktop-row-action { min-height: 30px; padding: 4px 7px; display: block; margin-inline-start: auto; }
 .desktop-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .desktop-list-heading { margin: 12px 0 6px; font-size: 19px; scroll-margin-top: 84px; }
+.desktop-list-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 6px; }
+.desktop-list-tools .desktop-list-heading { margin: 0; }
 .expiry-desktop .filter-btn { min-height: 30px; }
 .expiry-desktop #drug-list { display: grid; gap: 5px; }
 .expiry-desktop #drug-list .empty { grid-column: 1 / -1; }
@@ -307,4 +309,18 @@
   .desktop-scan-form { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
   .desktop-scan-form label { grid-column: 1 / -1; }
   .desktop-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  html:has(body.expiry-printing), body.expiry-printing { height: auto !important; overflow: visible !important; background: white !important; color: black !important; }
+  body.expiry-printing > :not(#expiry-print-report) { display: none !important; }
+  #expiry-print-report { display: block !important; width: auto; margin: 0; padding: 0; font-family: 'Malgun Gothic', sans-serif; font-size: 9pt; color: black; }
+  #expiry-print-report h1 { margin: 0 0 3mm; font-size: 15pt; }
+  #expiry-print-report p { margin: 0 0 4mm; }
+  #expiry-print-report table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  #expiry-print-report thead { display: table-header-group; }
+  #expiry-print-report tr { break-inside: avoid; }
+  #expiry-print-report :is(th, td) { padding: 2mm 1.5mm; border: .2mm solid #777; text-align: left; overflow-wrap: anywhere; vertical-align: top; }
+  #expiry-print-report th { font-weight: 700; }
 }
