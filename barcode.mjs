@@ -69,7 +69,7 @@ function lotOrSerial(value) {
 
 export function parseBarcode(raw) {
   const text = String(raw ?? '').trim()
-    .replace(/^u(?=\]d2)/i, '')
+    .replace(/^(?:u(?=\]d\d)|[dc](?=\]E\d)|j(?=\]C\d))/i, '')
     .replace(/^\][a-z]\d/i, '')
     .replace(/<(?:GS|FNC1)>|\[GS\]/gi, groupSeparator);
   if (!text || text.length > 512) return null;
