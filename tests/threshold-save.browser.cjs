@@ -32,7 +32,7 @@ export const updateDoc=async(ref,value)=>{
 export const onSnapshot=(ref,opts,next)=>{
  const cb=typeof opts==='function'?opts:next;
  if(ref.length===2){listeners.set(ref[1],cb);cb({data:()=>teams[ref[1]]});}
- else cb({docs:location.search.includes('many=1') ? Array.from({length:175},(_,i)=>({id:'item-'+i,data:()=>({name:ref[1]+' 긴급 '+i,exp:'2026-12-06',loc:'A1',qty:'1통',lot:'LOT-001'})})) : [{id:'soon',data:()=>({name:ref[1]+' 10일 품목',exp:'2026-12-15'})},{id:'later',data:()=>({name:ref[1]+' 4개월 품목',exp:'2027-04-05'})}],metadata:{fromCache:false,hasPendingWrites:false}});
+ else cb({docs:location.search.includes('many=1') ? Array.from({length:175},(_,i)=>({id:'item-'+i,data:()=>({name:ref[1]+' 긴급 '+i,exp:'2026-12-06',loc:'A1',qty:'1통',lot:'LOT-001'})})).concat([{id:'late',data:()=>({name:'장기 품목',exp:'2031-01-01'})},{id:'unknown',data:()=>({name:'날짜 없는 품목',exp:''})}]) : [{id:'soon',data:()=>({name:ref[1]+' 10일 품목',exp:'2026-12-15'})},{id:'later',data:()=>({name:ref[1]+' 4개월 품목',exp:'2027-04-05'})}],metadata:{fromCache:false,hasPendingWrites:false}});
  return ()=>{};
 };`;
 
@@ -160,6 +160,13 @@ export const onSnapshot=(ref,opts,next)=>{
     assert.equal(await page.locator('#expiry-print-report tbody tr').count(), 175);
     assert.doesNotMatch(await page.locator('#expiry-print-report').textContent(), /일반약/);
     assert.equal(await page.evaluate(() => window.printCalls), 2);
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await page.locator('.desktop-count[data-desktop-filter="all"]').click();
+    await page.getByRole('button', { name: '목록 인쇄' }).click();
+    assert.equal(await page.locator('#expiry-print-report tbody tr').count(), 177);
+    await page.setViewportSize({width:703,height:995});
+    await page.emulateMedia({ media: 'print' });
+    assert.ok(await page.locator('#expiry-print-report tbody td:last-child').evaluateAll(cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1)), 'Long status labels must fit within the printed table.');
     assert.deepEqual(errors, []);
     console.log('PASS print includes all filtered rows beyond pagination and respects the dispensing-team filter.');
   } finally {

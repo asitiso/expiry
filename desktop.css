@@ -331,5 +331,5 @@
   #expiry-print-report th:nth-child(6) { width: 10%; }
   #expiry-print-report th:nth-child(7) { width: 13%; }
   #expiry-print-report th:nth-child(8) { width: 7%; }
-  #expiry-print-report td:is(:nth-child(1), :nth-child(5), :nth-child(8)) { white-space: nowrap; }
+  #expiry-print-report td:is(:nth-child(1), :nth-child(5)) { white-space: nowrap; }
 }
