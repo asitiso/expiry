@@ -1,7 +1,23 @@
 import { parseBarcode } from './barcode.mjs';
 
-const decoderOptions = { formats: ['DataMatrix'], tryHarder: true, tryRotate: true, tryInvert: true, textMode: 'HRI' };
+const decoderOptions = { formats: ['DataMatrix', 'EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128'], tryHarder: true, tryRotate: true, tryInvert: true, textMode: 'HRI' };
 let readerPromise;
+export function parseBarcodeSymbols(symbols) {
+  let product = null;
+  for (const symbol of symbols) {
+    if (!['EAN13', 'EAN8', 'UPCA', 'UPCE'].includes(symbol.format) && ![']d2', ']C1'].includes(symbol.symbologyIdentifier)) continue;
+    const value = parseBarcode(symbol.text);
+    if (!value) continue;
+    if (!product) { product = value; continue; }
+    if (product.gtin !== value.gtin || ['expiry', 'lot', 'serial'].some(field => product[field] && value[field] && product[field] !== value[field])) {
+      const error = new Error('한 번에 약품 한 개의 바코드만 화면에 넣어주세요.');
+      error.name = 'MultipleBarcodeError';
+      throw error;
+    }
+    for (const field of ['expiry', 'lot', 'serial']) if (!product[field]) product[field] = value[field];
+  }
+  return product;
+}
 
 function loadReader() {
   if (!readerPromise) {
@@ -19,14 +35,10 @@ function loadReader() {
 }
 
 async function readSymbols(read, pixels) {
-  const decoded = await read(pixels, decoderOptions);
-  const valid = decoded.filter(symbol => symbol.symbologyIdentifier === ']d2').map(symbol => parseBarcode(symbol.text)).filter(Boolean);
-  const unique = new Map(valid.map(value => [JSON.stringify(value), value]));
-  if (unique.size > 1) throw new Error('한 번에 약품 한 개의 바코드만 화면에 넣어주세요.');
-  return unique.values().next().value ?? null;
+  return parseBarcodeSymbols(await read(pixels, decoderOptions));
 }
 
-export async function decodeBarcodePhoto(photo, signal) {
+export async function decodeBarcodePhoto(photo, signal, { fast = false } = {}) {
   const read = await loadReader();
   signal?.throwIfAborted();
   const original = await readSymbols(read, photo);
@@ -44,7 +56,7 @@ export async function decodeBarcodePhoto(photo, signal) {
       [0, 0, 0.65, 0.65], [0.35, 0, 0.65, 0.65], [0, 0.35, 0.65, 0.65],
       [0.35, 0.35, 0.65, 0.65]
     ];
-    for (const [left, top, cw, ch] of crops) {
+    for (const [left, top, cw, ch] of fast ? crops.slice(0, 1) : crops) {
       signal?.throwIfAborted();
       const width = Math.round(bitmap.width * cw);
       const height = Math.round(bitmap.height * ch);
