@@ -830,10 +830,15 @@ function esc(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function normalizeDrugName(value) {
+  return String(value || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+}
+
 // ─── 렌더링 ───
 const expiryNotice = document.getElementById('expiry-notice');
 const moreDrugs = document.getElementById('desktop-more-drugs');
 const expiryEntriesCache = new WeakMap();
+const listNameOrder = new Intl.Collator('ko-KR', { numeric: true, sensitivity: 'base' });
 let lastStatsEntries;
 let lastListRender;
 let sortedList;
@@ -898,21 +903,38 @@ function renderList() {
   } else {
     updateStats(entries, today);
   }
+  renderRegisteredList(entries);
+}
+
+function renderRegisteredList(entries) {
+  const { query = '', sortBy = 'expiry', descending = false } = desktop?.getListOptions() ?? {};
+  const search = normalizeDrugName(query);
   const limit = desktop ? desktopVisibleRows : Infinity;
-  if (lastListRender?.entries === entries && lastListRender.filter === currentFilter && lastListRender.limit === limit) return;
-  lastListRender = { entries, filter: currentFilter, limit };
-  const container = document.getElementById('drug-list');
-  if (sortedList?.entries !== entries || sortedList.filter !== currentFilter) {
-    const rows = entries.filter(({ status }) => currentFilter === 'all' || status === currentFilter);
-    // pinned(먼저) 항목을 최상단으로, 그 다음은 유효기간 임박순
-    rows.sort((a,b) => Number(Boolean(b.drug.pinned)) - Number(Boolean(a.drug.pinned)) || a.days - b.days);
-    sortedList = { entries, filter: currentFilter, rows };
+  if (sortedList?.entries !== entries || sortedList.filter !== currentFilter || sortedList.search !== search
+    || sortedList.sortBy !== sortBy || sortedList.descending !== descending) {
+    const rows = entries.filter(({ drug, status }) => (currentFilter === 'all' || status === currentFilter)
+      && (!search || normalizeDrugName(drug.name).includes(search)));
+    const direction = descending ? -1 : 1;
+    rows.sort((a, b) => {
+      const pinned = Number(Boolean(b.drug.pinned)) - Number(Boolean(a.drug.pinned));
+      if (pinned) return pinned;
+      if (sortBy === 'name') return direction * listNameOrder.compare(a.drug.name ?? '', b.drug.name ?? '');
+      if (!Number.isFinite(a.days) || !Number.isFinite(b.days)) {
+        return Number(!Number.isFinite(a.days)) - Number(!Number.isFinite(b.days));
+      }
+      return direction * (a.days - b.days);
+    });
+    sortedList = { entries, filter: currentFilter, search, sortBy, descending, rows };
   }
+  if (lastListRender?.list === sortedList && lastListRender.limit === limit) return;
+  lastListRender = { list: sortedList, limit };
+  const container = document.getElementById('drug-list');
   const filtered = sortedList.rows;
+  desktop?.showSearchCount(search ? filtered.length : null);
   moreDrugs.hidden = filtered.length <= limit;
   if (!moreDrugs.hidden) moreDrugs.textContent = `목록 더 보기 · ${limit.toLocaleString('ko-KR')}/${filtered.length.toLocaleString('ko-KR')}개`;
   if (filtered.length === 0) {
-    const msg = entries.length === 0
+    const msg = search ? '<p>검색어와 선택한 필터에 맞는 약품이 없습니다</p>' : entries.length === 0
       ? '<p>등록된 약품이 없습니다<br><span style="font-size:12px">추가 탭에서 약품을 등록하세요</span></p>'
       : '<p>해당 항목이 없습니다</p>';
     container.innerHTML = '<div class="empty"><i class="ti ti-package-off"></i>' + msg + '</div>';
@@ -1042,14 +1064,13 @@ async function addDrug() {
     return;
   }
   if (!currentLoaded) { alert('등록 목록을 불러오는 중입니다. 잠시 후 다시 저장해주세요.'); return; }
-  const normalizeName = value => String(value || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   const normalizeGtin = value => typeof value === 'string' && /^(?:\d{8}|\d{12,14})$/.test(value)
     ? value.padStart(14, '0') : '';
   const gtin = normalizeGtin(scannedGtin);
   const duplicates = drugs.filter(drug => {
     if (drug.exp !== exp) return false;
     const existingGtin = normalizeGtin(drug.gtin);
-    return gtin && existingGtin ? gtin === existingGtin : normalizeName(drug.name) === normalizeName(name);
+    return gtin && existingGtin ? gtin === existingGtin : normalizeDrugName(drug.name) === normalizeDrugName(name);
   });
   const team = currentTeam, user = currentUser, formVersion = addFormVersion;
   if (duplicates.length) {
@@ -1798,7 +1819,7 @@ document.getElementById('today-date') && (document.getElementById('today-date').
 // ─── 자동 로그인 ───
 if (desktopMode) {
   try {
-    const [{ initDesktop }, { printExpiryList }] = await Promise.all([import('./desktop.js'), import('./expiry-print.mjs')]);
+    const [{ initDesktop }, { printExpiryList }] = await Promise.all([import('./desktop.js?layout=list-controls-v1'), import('./expiry-print.mjs')]);
     desktop = initDesktop({
       onScan: scanBarcodeText,
       onPrint: labels => {
@@ -1807,6 +1828,10 @@ if (desktopMode) {
       },
       onOpen: openDrugDetail,
       formatThreshold,
+      onListOptionsChange: () => {
+        desktopVisibleRows = desktopPageSize;
+        if (sortedList) renderRegisteredList(sortedList.entries);
+      },
       onTeamFilter: () => {
         desktopVisibleRows = desktopPageSize;
         renderList();

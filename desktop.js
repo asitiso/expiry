@@ -20,6 +20,7 @@ const SOUND_KEY = 'expiry_desktop_sound';
 const ALERT_ENABLED_KEY = 'expiry_desktop_alert_enabled';
 const DASHBOARD_TEAM_KEY = 'expiry_desktop_dashboard_team';
 const WEEKLY_TEAM_KEY = 'expiry_desktop_weekly_team';
+const LIST_SORT_KEY = 'expiry_desktop_list_sort';
 const WEEKLY_ALERT_KEY = 'expiry_desktop_weekly_alert';
 const CHIMES = {
   chime: [[784, 0, .15], [1047, .175, .23]],
@@ -398,11 +399,12 @@ function installSoundSettings(settingsTab, refresh) {
     notificationsEnabled: () => alertEnabled.checked, times: () => activeTimes };
 }
 
-export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, formatThreshold }) {
+export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, onListOptionsChange, formatThreshold }) {
   const main = document.getElementById('main-app');
   const content = main.querySelector('.content');
   const listTab = document.getElementById('tab-list');
   const drugList = document.getElementById('drug-list');
+  const filters = listTab.querySelector('.filter-row');
   const settingsTab = document.getElementById('tab-settings');
   document.body.classList.add('expiry-desktop');
   const headerTop = main.querySelector('.header-top');
@@ -414,7 +416,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
 
   const stylesheet = document.createElement('link');
   stylesheet.rel = 'stylesheet';
-  stylesheet.href = new URL('./desktop.css?layout=pc-alerts-v1', import.meta.url).href;
+  stylesheet.href = new URL('./desktop.css?layout=list-controls-v1', import.meta.url).href;
   document.head.append(stylesheet);
 
   const scanner = document.createElement('section');
@@ -442,6 +444,12 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     <div class="desktop-overview-header">
       <h2 id="desktop-overview-title">유효기간 현황</h2>
       ${teamButtons('desktop-dashboard-teams', '대시보드 팀')}
+      <form class="desktop-list-search" role="search" aria-label="등록 품목 검색">
+        <i class="ti ti-search" aria-hidden="true"></i>
+        <input id="desktop-drug-search" type="search" aria-label="약품명 검색" aria-controls="drug-list"
+          placeholder="약품명 검색" autocomplete="off" spellcheck="false">
+        <button type="button" class="icon-btn" aria-label="검색어 지우기" title="검색어 지우기" hidden>×</button>
+      </form>
       <time class="desktop-today"></time>
     </div>
     <p class="desktop-team-status" role="status" hidden></p>
@@ -458,7 +466,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
       ${queueMarkup('danger', '긴급', onOpen)}
       ${queueMarkup('warn', '주의', onOpen)}
     </div>`;
-  listTab.insertBefore(dashboard, listTab.querySelector('.filter-row') || drugList);
+  listTab.insertBefore(dashboard, filters);
   const todayLabel = dashboard.querySelector('time');
   const dashboardTeams = dashboard.querySelector('#desktop-dashboard-teams');
   const dashboardScope = bindTeamButtons(dashboardTeams, DASHBOARD_TEAM_KEY, onTeamFilter);
@@ -533,6 +541,10 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
   listHeading.className = 'desktop-list-heading';
   listHeading.tabIndex = -1;
   listHeading.textContent = '등록 품목';
+  const resultCount = document.createElement('span');
+  resultCount.className = 'desktop-search-count';
+  resultCount.setAttribute('role', 'status');
+  listHeading.append(resultCount);
   const listTools = document.createElement('div');
   listTools.className = 'desktop-list-tools';
   listTools.append(listHeading);
@@ -540,21 +552,80 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
   printButton.type = 'button';
   printButton.className = 'desktop-link';
   printButton.textContent = '목록 인쇄';
-  printButton.title = '선택한 팀·상태의 전체 목록 인쇄 · 프린터 선택';
+  printButton.title = '현재 검색·필터·정렬 순서로 목록 인쇄 · 프린터 선택';
   printButton.disabled = true;
   printButton.addEventListener('click', () => onPrint?.({
     teamLabel: TEAM_SCOPES[dashboardScope.get()] || teamName(currentTeamData?.team),
     statusLabel: STATUS_LABELS[currentTeamData?.filter] || '전체'
   }));
   listTools.append(printButton);
-  listTab.insertBefore(listTools, listTab.querySelector('.filter-row') || drugList);
+  listTab.insertBefore(listTools, filters);
+
+  const sortControls = document.createElement('div');
+  sortControls.className = 'desktop-list-sort';
+  sortControls.setAttribute('role', 'group');
+  sortControls.setAttribute('aria-label', '목록 정렬');
+  sortControls.innerHTML = `
+    <select class="desktop-link" aria-label="정렬 기준" aria-controls="drug-list">
+      <option value="expiry">기한순</option>
+      <option value="name">가나다순</option>
+    </select>
+    <button type="button" class="desktop-link" id="desktop-sort-direction" aria-controls="drug-list"></button>`;
+  filters.append(sortControls);
+  const sortBy = sortControls.querySelector('select');
+  const sortDirection = sortControls.querySelector('button');
+  const savedSort = readLocal(LIST_SORT_KEY);
+  sortBy.value = savedSort?.sortBy === 'name' ? 'name' : 'expiry';
+  let descending = savedSort?.descending === true;
+  function paintSortDirection() {
+    sortDirection.textContent = descending ? '↓ 내림차순' : '↑ 오름차순';
+    sortDirection.title = descending ? '오름차순으로 전환' : '내림차순으로 전환';
+  }
+  function saveSort() {
+    paintSortDirection();
+    writeLocal(LIST_SORT_KEY, { sortBy: sortBy.value, descending });
+    onListOptionsChange();
+  }
+  sortBy.addEventListener('change', saveSort);
+  sortDirection.addEventListener('click', () => {
+    descending = !descending;
+    saveSort();
+  });
+  paintSortDirection();
+
+  const search = dashboard.querySelector('.desktop-list-search');
+  const searchInput = search.querySelector('input');
+  const clearSearch = search.querySelector('button');
+  const queueSection = dashboard.querySelector('.desktop-queues');
+  function paintSearch() {
+    clearSearch.hidden = !searchInput.value;
+    queueSection.hidden = Boolean(searchInput.value.trim());
+  }
+  searchInput.addEventListener('input', () => {
+    paintSearch();
+    onListOptionsChange();
+  });
+  clearSearch.addEventListener('click', () => {
+    searchInput.value = '';
+    paintSearch();
+    onListOptionsChange();
+    searchInput.focus();
+  });
+
+  function focusRegisteredList() {
+    listHeading.focus({ preventScroll: true });
+    listHeading.scrollIntoView({ block: 'start' });
+  }
+  search.addEventListener('submit', event => {
+    event.preventDefault();
+    focusRegisteredList();
+  });
 
   dashboard.addEventListener('click', event => {
     const button = event.target.closest('[data-desktop-filter]');
     if (!button) return;
     setFilter(button.dataset.desktopFilter);
-    listHeading.focus({ preventScroll: true });
-    listHeading.scrollIntoView({ block: 'start' });
+    focusRegisteredList();
   });
 
   let scanning = false;
@@ -769,6 +840,8 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     submit.disabled = false;
     scanStatus.textContent = '';
     scanStatus.dataset.kind = '';
+    searchInput.value = '';
+    paintSearch();
     setTeams('', false);
     clearTimeout(weeklyTimer);
     if (weeklyDialog.open) weeklyDialog.close();
@@ -780,5 +853,12 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     mountWeeklyTable();
   }
 
-  return { render, reset, setTeams, teamName };
+  return {
+    render, reset, setTeams, teamName,
+    getListOptions: () => ({ query: searchInput.value, sortBy: sortBy.value, descending }),
+    showSearchCount: count => {
+      const message = count == null ? '' : `검색 결과 ${count.toLocaleString('ko-KR')}개`;
+      if (resultCount.textContent !== message) resultCount.textContent = message;
+    }
+  };
 }
