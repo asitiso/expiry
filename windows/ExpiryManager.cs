@@ -13,7 +13,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("약국 유효기간 관리")]
 [assembly: AssemblyProduct("약국 유효기간 관리")]
-[assembly: AssemblyVersion("1.0.8.0")]
+[assembly: AssemblyVersion("1.0.9.0")]
 
 internal static class Program
 {
