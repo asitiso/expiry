@@ -1,4 +1,5 @@
 import { normalizeAlertTimes, weeklyAlert, weeklyDelivery, weeklyRows, weeklySchedule } from './weekly.mjs';
+import { bindScannerInput } from './scanner-input.mjs';
 
 const STATUS_LABELS = {
   all: '전체',
@@ -20,7 +21,6 @@ const ALERT_ENABLED_KEY = 'expiry_desktop_alert_enabled';
 const DASHBOARD_TEAM_KEY = 'expiry_desktop_dashboard_team';
 const WEEKLY_TEAM_KEY = 'expiry_desktop_weekly_team';
 const WEEKLY_ALERT_KEY = 'expiry_desktop_weekly_alert';
-const GROUP_SEPARATOR = '\u001d';
 const CHIMES = {
   chime: [[784, 0, .15], [1047, .175, .23]],
   beep: [[988, 0, .15]],
@@ -424,10 +424,10 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     <form class="desktop-scan-form" id="desktop-scan-form">
       <label for="desktop-scan-input" id="desktop-scan-label">바코드 스캔</label>
       <input type="text" id="desktop-scan-input" autocomplete="off" spellcheck="false" autocapitalize="off"
-        placeholder="이 칸에 스캔하거나 코드 붙여넣기" aria-describedby="desktop-scan-hint desktop-scan-status">
+        placeholder="이 칸에 스캔하거나 Ctrl+V로 코드 붙여넣기" aria-describedby="desktop-scan-hint desktop-scan-status">
       <button type="submit" class="desktop-scan-submit">읽기</button>
     </form>
-    <p id="desktop-scan-hint" class="desktop-scan-hint">USB 스캐너는 키보드(HID) 모드와 Enter 접미사로 설정하세요. 영문 입력 상태에서 스캔하면 GS 구분 기호도 인식합니다.</p>
+    <p id="desktop-scan-hint" class="desktop-scan-hint">한글·영문 상태 모두 스캔할 수 있습니다. USB 스캐너는 키보드(HID) 모드와 Enter 접미사로 설정하세요.</p>
     <p id="desktop-scan-status" class="desktop-scan-status" role="status"></p>`;
   content.prepend(scanner);
   const form = scanner.querySelector('form');
@@ -565,7 +565,6 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     if (scanning || !raw.trim()) return;
     const generation = ++scanGeneration;
     scanning = true;
-    input.readOnly = true;
     submit.disabled = true;
     scanStatus.dataset.kind = '';
     scanStatus.textContent = '바코드 읽는 중…';
@@ -577,7 +576,6 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     }
     if (generation !== scanGeneration) return;
     scanning = false;
-    input.readOnly = false;
     submit.disabled = false;
     scanStatus.dataset.kind = result.kind;
     scanStatus.textContent = result.message;
@@ -587,21 +585,7 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
 
   form.addEventListener('submit', readScan);
   input.addEventListener('input', () => { scanStatus.textContent = ''; });
-  input.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229 || scanning) return;
-    const isGroupSeparator = event.key === GROUP_SEPARATOR || event.key === 'GroupSeparator'
-      || (event.ctrlKey && !event.altKey && !event.metaKey && (event.key === ']' || event.code === 'BracketRight'));
-    if (isGroupSeparator) {
-      event.preventDefault();
-      input.setRangeText(GROUP_SEPARATOR, input.selectionStart, input.selectionEnd, 'end');
-      return;
-    }
-    const isTabSuffix = event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
-      && /^(?:u?\]d\d|[dc]?\]E\d|j?\]C\d|\(\d{2,4}\)\S|(?:01|02)\d{14}|\d{8}$|\d{12,14}$)/i.test(input.value.trim());
-    const isMappedReturn = event.ctrlKey && !event.altKey && !event.metaKey
-      && (event.key.toLowerCase() === 'm' || event.key.toLowerCase() === 'j');
-    if (event.key === 'Enter' || isTabSuffix || isMappedReturn) readScan(event);
-  });
+  bindScannerInput(input, { onSubmit: readScan, isBusy: () => scanning });
 
   const weeklyHistory = new Map();
   let currentTeamData;
@@ -782,7 +766,6 @@ export function initDesktop({ onScan, setFilter, onOpen, onPrint, onTeamFilter, 
     scanGeneration++;
     scanning = false;
     input.value = '';
-    input.readOnly = false;
     submit.disabled = false;
     scanStatus.textContent = '';
     scanStatus.dataset.kind = '';
