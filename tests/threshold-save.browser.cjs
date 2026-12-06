@@ -32,7 +32,7 @@ export const updateDoc=async(ref,value)=>{
 export const onSnapshot=(ref,opts,next)=>{
  const cb=typeof opts==='function'?opts:next;
  if(ref.length===2){listeners.set(ref[1],cb);cb({data:()=>teams[ref[1]]});}
- else cb({docs:location.search.includes('many=1') ? Array.from({length:175},(_,i)=>({id:'item-'+i,data:()=>({name:ref[1]+' 긴급 '+i,exp:'2026-12-06',loc:'A1',qty:'1통',lot:'LOT-001'})})).concat([{id:'late',data:()=>({name:'장기 품목',exp:'2031-01-01'})},{id:'unknown',data:()=>({name:'날짜 없는 품목',exp:''})}]) : [{id:'soon',data:()=>({name:ref[1]+' 10일 품목',exp:'2026-12-15'})},{id:'later',data:()=>({name:ref[1]+' 4개월 품목',exp:'2027-04-05'})}],metadata:{fromCache:false,hasPendingWrites:false}});
+ else cb({docs:location.search.includes('many=1') ? Array.from({length:175},(_,i)=>({id:'item-'+i,data:()=>({name:ref[1]+' 긴급 '+i,exp:'2026-12-06',loc:'A1',qty:'1통',lot:'LOT-001',pinned:i===0})})).concat([{id:'late',data:()=>({name:'장기 품목',exp:'2031-01-01'})},{id:'unknown',data:()=>({name:'날짜 없는 품목',exp:''})}]) : [{id:'soon',data:()=>({name:ref[1]+' 10일 품목',exp:'2026-12-15'})},{id:'later',data:()=>({name:ref[1]+' 4개월 품목',exp:'2027-04-05'})}],metadata:{fromCache:false,hasPendingWrites:false}});
  return ()=>{};
 };`;
 
@@ -169,6 +169,58 @@ export const onSnapshot=(ref,opts,next)=>{
     assert.ok(await page.locator('#expiry-print-report tbody td:last-child').evaluateAll(cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1)), 'Long status labels must fit within the printed table.');
     assert.deepEqual(errors, []);
     console.log('PASS print includes all filtered rows beyond pagination and respects the dispensing-team filter.');
+
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await page.setViewportSize({ width: 1014, height: 695 });
+    const search = page.getByRole('searchbox', { name: '약품명 검색' });
+    const sort = page.getByRole('combobox', { name: '정렬 기준' });
+    const direction = page.locator('#desktop-sort-direction');
+    const names = () => page.locator('#drug-list .drug-name').allTextContents();
+    assert.equal(await search.count(), 1, 'Desktop has a medicine search field beside the team filters.');
+    const searchBox = await search.boundingBox();
+    const teamBox = await page.locator('#desktop-dashboard-teams').boundingBox();
+    const statusBox = await page.locator('.filter-btn[data-expiry-filter="expired"]').boundingBox();
+    const sortBox = await sort.boundingBox();
+    assert.ok(searchBox.x > teamBox.x + teamBox.width && Math.abs(searchBox.y - teamBox.y) < 10);
+    assert.ok(sortBox.x > statusBox.x + statusBox.width && Math.abs(sortBox.y - statusBox.y) < 5);
+    await direction.click();
+    assert.deepEqual((await names()).slice(0, 2), ['Q1 긴급 0', '장기 품목'], 'Pinned stock stays first while reverse expiry puts the latest date next.');
+    await page.locator('#desktop-more-drugs').click();
+    assert.equal((await names()).at(-1), '날짜 없는 품목', 'Undated stock remains at the bottom when reversing by date.');
+    await search.fill('q1긴급 17');
+    await sort.selectOption('name');
+    assert.deepEqual(await names(), [174, 173, 172, 171, 170, 17].map(i => `Q1 긴급 ${i}`));
+    await direction.click();
+    const ascending = [17, 170, 171, 172, 173, 174].map(i => `Q1 긴급 ${i}`);
+    assert.deepEqual(await names(), ascending);
+    await search.fill('품목');
+    assert.deepEqual(await names(), ['날짜 없는 품목', '장기 품목'], 'Product names use Korean alphabetical order.');
+    await search.fill('q1긴급 17');
+    await page.getByRole('button', { name: '목록 인쇄' }).click();
+    assert.deepEqual(await page.locator('#expiry-print-report tbody td:nth-child(2)').allTextContents(), ascending);
+    await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+    await page.locator('.filter-btn[data-expiry-filter="warn"]').click();
+    assert.equal((await names()).length, 0, 'Search must honor the selected expiry status.');
+    await page.locator('.filter-btn[data-expiry-filter="all"]').click();
+    await page.locator('#desktop-dashboard-teams [data-team="Q2"]').click();
+    assert.equal((await names()).length, 0, 'Search must honor the selected team.');
+    await page.getByRole('button', { name: '검색어 지우기' }).click();
+    assert.equal(await search.inputValue(), '');
+    assert.equal((await names()).length, 120, 'Clearing search restores the first page of selected stock.');
+    await direction.click();
+    await page.reload();
+    await search.waitFor();
+    assert.equal(await sort.inputValue(), 'name');
+    assert.match(await direction.textContent(), /내림차순/);
+    await page.setViewportSize({ width: 490, height: 695 });
+    for (const control of [search, sort, direction]) {
+      await control.scrollIntoViewIfNeeded();
+      const box = await control.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 490, 'Narrow desktop layouts keep all controls visible.');
+    }
+    assert.deepEqual(errors, []);
+    console.log('PASS search combines with team and status filters, both sort directions apply to screen and print, and sort survives reload.');
   } finally {
     await browser.close();
   }

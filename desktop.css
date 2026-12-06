@@ -179,6 +179,35 @@
 .desktop-overview-header p, .desktop-today { color: var(--desktop-muted); font-size: 13px; }
 .desktop-overview-header p { margin-top: 4px; font-weight: 700; }
 .desktop-today { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.desktop-list-search {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-inline: 10px 4px;
+  border: 1px solid var(--desktop-border);
+  border-radius: 8px;
+  background: var(--desktop-panel);
+  color: var(--desktop-muted);
+}
+.desktop-list-search:focus-within { border-color: var(--desktop-ring); }
+.desktop-list-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--desktop-text);
+  font: inherit;
+  font-size: 14px;
+}
+.expiry-desktop #main-app .desktop-list-search input:focus-visible { outline: none; }
+.desktop-list-search input::-webkit-search-cancel-button { display: none; }
+.desktop-list-search .icon-btn { flex: 0 0 28px; height: 28px; font-size: 19px; }
+.desktop-list-search .icon-btn[hidden] { display: none; }
 .desktop-counts { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
 .desktop-tone-danger { --desktop-status: var(--desktop-danger); --desktop-status-bg: var(--desktop-danger-bg); }
 .desktop-tone-warn { --desktop-status: var(--desktop-warn); --desktop-status-bg: var(--desktop-warn-bg); }
@@ -263,7 +292,8 @@
 .desktop-weekly-annotation { color: var(--desktop-warn); font-weight: 700; white-space: nowrap; }
 .desktop-weekly-expired { color: var(--desktop-danger); }
 
-.desktop-queues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.desktop-queues:not([hidden]) { display: grid; }
+.desktop-queues { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
 .desktop-queue { background: var(--desktop-panel); border: 1px solid var(--desktop-border); border-radius: 11px; min-width: 0; }
 .desktop-queue[data-desktop-queue="danger"] { --desktop-queue-accent: var(--desktop-danger); }
 .desktop-queue[data-desktop-queue="warn"] { --desktop-queue-accent: var(--desktop-warn); }
@@ -287,6 +317,10 @@
 .desktop-list-heading { margin: 12px 0 6px; font-size: 19px; scroll-margin-top: 84px; }
 .desktop-list-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 6px; }
 .desktop-list-tools .desktop-list-heading { margin: 0; }
+.desktop-search-count { margin-inline-start: 9px; color: var(--desktop-muted); font-size: 13px; font-weight: 500; }
+.desktop-search-count:empty { display: none; }
+.expiry-desktop .filter-row { align-items: center; flex-wrap: wrap; overflow: visible; }
+.desktop-list-sort { display: flex; flex-shrink: 0; gap: 6px; margin-inline-start: auto; }
 .expiry-desktop .filter-btn { min-height: 30px; }
 .expiry-desktop #drug-list { display: grid; gap: 5px; }
 .expiry-desktop #drug-list .empty { grid-column: 1 / -1; }
@@ -303,6 +337,7 @@
 @media (max-width: 700px) {
   .expiry-desktop #main-app .header-top { flex-wrap: wrap; gap: 2px 12px; padding-block: 4px; }
   .expiry-desktop #main-app .header-top .tabs { order: 1; flex-basis: 100%; }
+  .desktop-list-search { order: 1; flex-basis: 100%; }
 }
 
 @media (max-width: 490px) {
