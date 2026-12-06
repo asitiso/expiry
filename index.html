@@ -348,7 +348,7 @@
           <input type="text" id="inp-qty" placeholder="예) 100정, 2박스">
         </div>
       </div>
-      <button class="btn btn-primary" onclick="addDrug()"><i class="ti ti-device-floppy"></i> 저장하기 (팀 공유)</button>
+      <button class="btn btn-primary" id="add-drug-save" onclick="addDrug()"><i class="ti ti-device-floppy"></i> 저장하기 (팀 공유)</button>
     </div>
 
     <!-- 설정 탭 -->
@@ -510,6 +510,8 @@ const deletingDrugs = new Set();
 const savingDrugs = new Set();
 const pendingSaveMessage = '서버에 저장 중입니다. 창을 닫아도 저장은 계속됩니다.';
 let scannedGtin = '';
+let addingDrug = false;
+let addFormVersion = 0;
 let desktop = null;
 let thresholdSettings = null;
 const thresholdsByTeam = new Map();
@@ -972,6 +974,7 @@ function setFilter(f, el) {
 window.setFilter = setFilter;
 
 function resetAddForm() {
+  addFormVersion++;
   closeCapture();
   for (const request of ocrRequests.values()) request.abort();
   ocrRequests.clear();
@@ -988,12 +991,18 @@ function resetAddForm() {
 
 // ─── CRUD ───
 const expiryInput = document.getElementById('inp-exp');
+const addSaveButton = document.getElementById('add-drug-save');
+const addInputs = ['inp-name', 'inp-exp', 'inp-lot', 'inp-loc', 'inp-qty'].map(id => document.getElementById(id));
+for (const input of addInputs) {
+  input.addEventListener('input', () => { addFormVersion++; });
+}
 expiryInput.addEventListener('input', () => {
   const digits = expiryInput.value.replace(/\D/g, '');
   if (digits !== expiryInput.value) expiryInput.value = digits;
 });
 
 async function addDrug() {
+  if (addingDrug || !currentTeam) return;
   const name = document.getElementById('inp-name').value.trim();
   if (!name || !expiryInput.value) { alert('약품명과 유효기간은 필수입니다.'); return; }
   const digits = expiryInput.value;
@@ -1003,20 +1012,44 @@ async function addDrug() {
     expiryInput.focus();
     return;
   }
+  if (!currentLoaded) { alert('등록 목록을 불러오는 중입니다. 잠시 후 다시 저장해주세요.'); return; }
+  const normalizeName = value => String(value || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const normalizeGtin = value => typeof value === 'string' && /^(?:\d{8}|\d{12,14})$/.test(value)
+    ? value.padStart(14, '0') : '';
+  const gtin = normalizeGtin(scannedGtin);
+  const duplicates = drugs.filter(drug => {
+    if (drug.exp !== exp) return false;
+    const existingGtin = normalizeGtin(drug.gtin);
+    return gtin && existingGtin ? gtin === existingGtin : normalizeName(drug.name) === normalizeName(name);
+  });
+  const team = currentTeam, user = currentUser, formVersion = addFormVersion;
+  if (duplicates.length) {
+    const locations = duplicates.slice(0, 3).map(drug => `• 보관 위치: ${drug.loc || '미입력'} · 수량: ${drug.qty || '미입력'}`).join('\n');
+    const message = `같은 제품과 유효기간이 이미 등록되어 있습니다.\n\n${desktop?.teamName(team) || team} · ${name}\n유효기간: ${exp}\n기존 등록: ${duplicates.length}건\n${locations}\n\n그래도 추가 등록하시겠습니까?\n취소하면 입력 내용은 그대로 유지됩니다.`;
+    if (!confirm(message)) return;
+  }
+  const record = {
+    name, exp,
+    ...(scannedGtin ? { gtin: scannedGtin } : {}),
+    lot: document.getElementById('inp-lot').value.trim(),
+    loc: document.getElementById('inp-loc').value.trim(),
+    qty: document.getElementById('inp-qty').value.trim(),
+    addedBy: user,
+    addedAt: new Date().toISOString()
+  };
+  const savedValues = addInputs.map(input => input.value);
+  addingDrug = true;
+  addSaveButton.disabled = true;
   try {
-    await addDoc(collection(db, 'teams', currentTeam, 'drugs'), {
-      name, exp,
-      ...(scannedGtin ? { gtin: scannedGtin } : {}),
-      lot: document.getElementById('inp-lot').value.trim(),
-      loc: document.getElementById('inp-loc').value.trim(),
-      qty: document.getElementById('inp-qty').value.trim(),
-      addedBy: currentUser,
-      addedAt: new Date().toISOString()
-    });
+    await addDoc(collection(db, 'teams', team, 'drugs'), record);
+    if (currentTeam !== team || currentUser !== user) return;
     alert('저장되었습니다!');
-    resetAddForm();
-    switchTab('list');
+    if (formVersion === addFormVersion && addInputs.every((input, index) => input.value === savedValues[index])) {
+      resetAddForm();
+      switchTab('list');
+    }
   } catch(e) { alert('저장 실패: ' + e.message); }
+  finally { addingDrug = false; addSaveButton.disabled = false; }
 }
 window.addDrug = addDrug;
 
@@ -1538,6 +1571,7 @@ function useFileCapture(run) {
 
 async function openCapture(mode) {
   if (captureRun) return;
+  addFormVersion++;
   const run = { mode, namePhoto: null, usePicker: false };
   captureRun = run;
   updateCaptureStep(run);
